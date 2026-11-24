@@ -146,5 +146,50 @@ class TestDatabaseIncremental(unittest.TestCase):
         self.assertEqual(self.db.overview()["hosts_up"], 0)
 
 
+class TestAssetQuery(unittest.TestCase):
+    def setUp(self) -> None:
+        from secagent.modules.asset_query import AssetQueryModule
+        self.tmp = tempfile.mkdtemp()
+        self.db_path = os.path.join(self.tmp, "q.db")
+        db = Database(self.db_path)
+        scan = db.begin_scan("lan_scan", "10.0.0.0/24", {})
+        for ip, mac, dtype, ports, is_server in [
+            ("10.0.0.1", "00:0C:29:00:00:01", "Web 服务器", "22,80,443", 1),
+            ("10.0.0.2", "00:0C:29:00:00:02", "数据库/缓存服务器", "22,3306", 1),
+            ("10.0.0.3", "3C:A8:2A:00:00:03", "打印设备", "80,9100", 0),
+        ]:
+            hid, _, _ = db.upsert_host({
+                "ip": ip, "mac": mac, "device_type": dtype, "is_server": bool(is_server),
+                "open_ports": ports, "port_count": len(ports.split(",")),
+            }, scan)
+            db.sync_ports(hid, [{"port": int(p)} for p in ports.split(",")])
+        db.finish_scan(scan, "success", {"hosts_alive": 3, "servers": 2})
+        db.close()
+        self.mod = AssetQueryModule(self.db_path)
+
+    def test_servers_only_default(self) -> None:
+        result = self.mod.run()
+        self.assertEqual(result.data["count"], 2)
+
+    def test_filter_by_device_type(self) -> None:
+        result = self.mod.run(device_type="Web")
+        self.assertEqual([h["ip"] for h in result.data["hosts"]], ["10.0.0.1"])
+
+    def test_filter_by_port(self) -> None:
+        result = self.mod.run(port=3306)
+        self.assertEqual([h["ip"] for h in result.data["hosts"]], ["10.0.0.2"])
+
+    def test_include_non_server(self) -> None:
+        result = self.mod.run(server_only=False)
+        self.assertEqual(result.data["count"], 3)
+
+    def test_missing_db_is_not_error(self) -> None:
+        from secagent.modules.asset_query import AssetQueryModule
+        mod = AssetQueryModule(os.path.join(self.tmp, "nope.db"))
+        result = mod.run()
+        self.assertEqual(result.status, "success")
+        self.assertEqual(result.data["count"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -5,13 +5,15 @@ from __future__ import annotations
 from typing import Optional
 
 from ..core.registry import ModuleRegistry
+from .asset_query import AssetQueryModule
 from .lan_scan import LanScanModule
 
 
 def build_registry(db_path: Optional[str] = None) -> ModuleRegistry:
     registry = ModuleRegistry()
     registry.register(LanScanModule(db_path).spec())
+    registry.register(AssetQueryModule(db_path).spec())
     return registry
 
 
-__all__ = ["build_registry", "LanScanModule"]
+__all__ = ["build_registry", "LanScanModule", "AssetQueryModule"]

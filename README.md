@@ -13,12 +13,14 @@ secagent/                 模块层
 │   ├── registry.py      # 注册表：tool_schema 生成 + 参数校验 + 异常收敛
 │   └── db.py            # SQLite 台账：hosts / ports / scans / host_events
 ├── modules/
-│   └── lan_scan/        # 局域网资产扫描（第 1 个模块）
-│       ├── module.py    # 模块入口（编排 + 落库 + 报告）
-│       ├── discovery.py # 网段推断 / ARP / ICMP / NetBIOS 命名
-│       ├── portscan.py  # TCP connect 探测 + banner 指纹
-│       ├── classify.py  # 端口/厂商 → 设备类型推断
-│       └── oui.py       # MAC 厂商库
+│   ├── lan_scan/        # 局域网资产扫描（主动探测）
+│   │   ├── module.py    # 模块入口（编排 + 落库 + 报告）
+│   │   ├── discovery.py # 网段推断 / ARP / ICMP / NetBIOS 命名
+│   │   ├── portscan.py  # TCP connect 探测 + banner 指纹
+│   │   ├── classify.py  # 端口/厂商 → 设备类型推断
+│   │   └── oui.py       # MAC 厂商库
+│   └── asset_query/     # 资产库查询（只读）
+│       └── module.py
 └── cli.py               # 命令行入口（不经过 agent 也能验证模块）
 
 agentui/                  对话界面
@@ -92,7 +94,9 @@ registry.tool_schemas()                     # → 直接给 LLM 的 tools
 result = registry.dispatch("lan_scan", {"subnet": "192.168.8.0/24"})
 ```
 
-## 已实现模块：lan_scan
+## 已实现模块
+
+### lan_scan — 局域网资产扫描（主动探测，risk=medium）
 
 扫描本机所在网段（或指定网段）的存活主机，探测服务器特征端口，
 抓取 SSH/HTTP/TLS 指纹推断设备类型，把 IP/端口/类型等基本信息**增量**更新到 SQLite。
@@ -117,6 +121,23 @@ python -m secagent lan_scan --all           # 含非服务器设备
 python -m secagent lan_scan --json          # 结构化输出
 python -m unittest discover -s tests -v     # 离线自测
 ```
+
+### asset_query — 资产库查询（只读，risk=low）
+
+从 SQLite 里查已登记的资产，**不扫描、不连接目标**，毫秒级返回。
+"台账里有多少台 Web 服务器"这类问题走这个模块，而不是重新扫一遍。
+
+| 参数 | 类型 | 缺省 | 说明 |
+|---|---|---|---|
+| `server_only` | bool | true | 只返回服务器 |
+| `device_type` | string | 空 | 按类型模糊筛选，如 `Web`、`数据库`、`Windows` |
+| `keyword` | string | 空 | 匹配 IP / 主机名 / MAC / 厂商 |
+| `port` | int | 空 | 只返回开放该端口的主机 |
+| `status` | enum | `up` | `up` / `down` / `any` |
+| `limit` | int | 50 | 返回条数上限（≤500） |
+| `include_events` | bool | false | 附带最近变更事件 |
+
+返回 `data`: `count`（命中总数）、`hosts`（明细）、`stats`（全库统计）、`events`（可选）。
 
 ## 对话界面
 
