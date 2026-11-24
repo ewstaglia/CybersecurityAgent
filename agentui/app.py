@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import socket
 import sys
 from pathlib import Path
 from typing import Any, Iterator, Optional
@@ -49,10 +50,14 @@ def state():
 @app.get("/api/modules")
 def modules():
     registry = build_default_registry()
-    return jsonify({"tools": registry.tool_schemas(),
-                    "specs": [{"name": s.name, "title": s.title, "risk": s.risk,
-                               "destructive": s.destructive, "description": s.description}
-                              for s in registry.specs()]})
+    return jsonify({
+        "tools": registry.tool_schemas(),
+        "specs": [{"name": s.name, "title": s.title, "risk": s.risk,
+                   "destructive": s.destructive, "description": s.description,
+                   "keywords": s.keywords, "examples": s.examples,
+                   "tags": s.tags}
+                  for s in registry.specs()],
+    })
 
 
 @app.get("/api/config")
@@ -90,10 +95,24 @@ def chat():
     })
 
 
+def _pick_port(host: str, port: int, tries: int = 10) -> int:
+    """端口被占用时自动往后找，避免两个进程抢同一端口（Windows 上会同时监听）。"""
+    for candidate in range(port, port + tries):
+        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            probe.bind((host, candidate))
+            return candidate
+        except OSError:
+            continue
+        finally:
+            probe.close()
+    return port
+
+
 def main(argv: Optional[list] = None) -> int:
     parser = argparse.ArgumentParser(prog="agentui", description="SecAgent 对话界面")
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8770)
+    parser.add_argument("--port", type=int, default=8771)
     parser.add_argument("--debug", action="store_true")
     args = parser.parse_args(argv)
 
@@ -103,8 +122,11 @@ def main(argv: Optional[list] = None) -> int:
         except Exception:
             pass
 
-    print(f"SecAgent 控制台已启动：http://{args.host}:{args.port}")
+    port = _pick_port(args.host, args.port)
+    if port != args.port:
+        print(f"端口 {args.port} 已被占用（可能有旧服务没退干净），改用 {port}")
+    print(f"SecAgent 控制台已启动：http://{args.host}:{port}")
     print("按 Ctrl+C 停止")
-    app.run(host=args.host, port=args.port, threaded=True,
+    app.run(host=args.host, port=port, threaded=True,
             debug=args.debug, use_reloader=False)
     return 0

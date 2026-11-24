@@ -74,14 +74,19 @@ class ModuleSpec:
     risk: str = "low"            # low / medium / high
     destructive: bool = False    # 是否可能改变目标状态
     tags: List[str] = field(default_factory=list)
+    keywords: List[str] = field(default_factory=list)   # 用户常用说法，帮助 agent 判别意图
+    examples: List[str] = field(default_factory=list)   # 示例请求，界面可直接填入
 
     def tool_schema(self) -> Dict[str, Any]:
         """OpenAI / 兼容 function-calling 的工具声明。"""
+        description = f"{self.title}。{self.description}"
+        if self.keywords:
+            description += f" 适用说法：{'、'.join(self.keywords)}。"
         return {
             "type": "function",
             "function": {
                 "name": self.name,
-                "description": f"{self.title}。{self.description}",
+                "description": description,
                 "parameters": self.parameters,
             },
         }

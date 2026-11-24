@@ -40,7 +40,8 @@ start_ui.bat              一键启动界面
 
 ```bash
 # 1) 对话界面（推荐）
-python -m agentui          # 或双击 start_ui.bat，浏览器打开 http://127.0.0.1:8770
+python -m agentui          # 或双击 start_ui.bat，浏览器打开 http://127.0.0.1:8771
+                           # 端口被占用会自动顺延（8771→8772…）并打印实际地址
 # 2) 命令行直接跑模块
 python -m secagent lan_scan
 # 3) 自测
@@ -173,7 +174,7 @@ python -m secagent asset_table --servers-only --limit 20
 | `POST /api/chat` | 入参 `{"messages":[{"role":"user","content":"…"}]}`，返回 SSE 流 |
 | `GET/POST /api/config` | 读取/保存模型地址、模型名、API Key（Key 不回传明文） |
 | `GET /api/state` | 资产总览 + 当前模式 |
-| `GET /api/modules` | 已注册模块及其 function-calling schema |
+| `GET /api/modules` | 已注册模块及其 function-calling schema、关键词、示例说法 |
 
 SSE 事件类型：
 
@@ -188,6 +189,14 @@ SSE 事件类型：
 
 对话循环最多 6 轮工具调用；工具结果会先压缩（只保留结论、统计和前 25 行明细）
 再回灌给模型，避免一次扫描的 100+ 行资产把上下文撑爆。
+
+### 模块关键字面板
+
+界面顶栏「模块」按钮打开速查面板，列出每个模块的适用关键词与示例说法，点一下即填入输入框。
+数据来自各模块 `ModuleSpec.keywords` / `ModuleSpec.examples`——**新增模块自动出现在面板里，前端不用改**。
+
+关键词还会拼进 function-calling 的工具描述（`适用说法：…`），让模型分清"扫描 / 展示 / 查询"这类相近意图，
+减少把"看台账"理解成"重新扫描"的情况。
 
 ## 数据表
 

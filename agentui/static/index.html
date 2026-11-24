@@ -73,6 +73,31 @@
   .send:hover{background:#6cb2ff; border-color:#6cb2ff}
   .send:disabled{opacity:.4; cursor:not-allowed}
   .empty{color:var(--muted); text-align:center; margin:80px 0}
+  /* 模块关键字面板 */
+  .mods{max-height:56vh; overflow-y:auto; margin:4px -4px 0; padding:0 4px}
+  .mod{
+    border:1px solid var(--line); border-radius:10px; padding:12px 13px;
+    margin-bottom:10px; background:var(--panel-2);
+  }
+  .mod-h{display:flex; align-items:center; gap:8px; margin-bottom:4px}
+  .mod-name{font-weight:600}
+  .mod-tag{
+    margin-left:auto; font-size:11.5px; color:var(--muted);
+    border:1px solid var(--line); border-radius:999px; padding:1px 8px;
+  }
+  .mod-d{color:var(--muted); font-size:12.5px; line-height:1.55; margin-bottom:9px}
+  .kws{display:flex; flex-wrap:wrap; gap:6px}
+  .kw{
+    font:inherit; font-size:12.5px; padding:3px 10px; border-radius:999px;
+    border:1px solid var(--line); background:transparent; color:#b9c6d4; cursor:pointer;
+  }
+  .kw:hover{border-color:var(--accent); color:var(--text)}
+  .ex{
+    font:inherit; font-size:12.5px; padding:4px 10px; border-radius:8px;
+    border:1px dashed var(--line); background:transparent; color:var(--muted);
+    cursor:pointer; text-align:left;
+  }
+  .ex:hover{color:var(--text); border-color:var(--accent)}
   /* 设置 */
   dialog{
     background:var(--panel); color:var(--text); border:1px solid var(--line);
@@ -101,6 +126,7 @@
 <header>
   <div class="brand"><i></i>SecAgent</div>
   <div class="spacer"></div>
+  <button class="icon" id="btnModules" title="模块关键字">模块</button>
   <button class="icon" id="btnReset" title="新会话">＋</button>
   <button class="icon" id="btnSettings" title="设置">⚙</button>
 </header>
@@ -133,6 +159,15 @@
     <button class="link" id="btnClear">清除 Key</button>
     <button id="btnCancel">取消</button>
     <button class="primary" id="btnSave">保存</button>
+  </div>
+</dialog>
+
+<dialog id="modDlg">
+  <h3>模块与关键字</h3>
+  <p class="sub">点关键词会填入输入框，可继续补充细节；也可直接描述你的目标。</p>
+  <div class="mods" id="modList"></div>
+  <div class="row">
+    <button id="modClose">关闭</button>
   </div>
 </dialog>
 
@@ -288,6 +323,46 @@ async function send(text){
     busy = false; sendBtn.disabled = false; inputEl.focus();
   }
 }
+
+/* ---------- 模块关键字面板 ---------- */
+function fillInput(text){
+  const cur = inputEl.value.trim();
+  inputEl.value = cur ? cur + ' ' + text : text;
+  inputEl.dispatchEvent(new Event('input'));
+  inputEl.focus();
+  $('modDlg').close();
+}
+
+function makeChip(text, cls){
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = cls; b.textContent = text;
+  b.onclick = () => fillInput(text);
+  return b;
+}
+
+$('btnModules').onclick = async () => {
+  const box = $('modList');
+  box.innerHTML = '<p class="sub" style="margin:10px 0">加载中…</p>';
+  $('modDlg').showModal();
+  try {
+    const data = await (await fetch('/api/modules')).json();
+    box.innerHTML = '';
+    (data.specs || []).forEach(s => {
+      const el = document.createElement('div');
+      el.className = 'mod';
+      el.innerHTML = '<div class="mod-h"><span class="mod-name">' + esc(s.title) +
+        '</span><span class="mod-tag">' + (s.destructive ? '破坏性' : '只读') + '</span></div>' +
+        '<div class="mod-d">' + esc(s.description) + '</div><div class="kws"></div>';
+      const kws = el.querySelector('.kws');
+      (s.keywords || []).forEach(k => kws.appendChild(makeChip(k, 'kw')));
+      (s.examples || []).forEach(x => kws.appendChild(makeChip(x, 'ex')));
+      box.appendChild(el);
+    });
+  } catch (e) {
+    box.textContent = '加载失败：' + e.message;
+  }
+};
+$('modClose').onclick = () => $('modDlg').close();
 
 /* ---------- 设置 ---------- */
 async function loadConfig(){
