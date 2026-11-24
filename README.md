@@ -1,0 +1,170 @@
+# secagent —— 网络安全运维 agent 的能力模块层
+
+对话层（LLM 理解需求 → 拆解为模块调用）之下，是这里的**模块层**：
+每个运维能力封装成一个自描述模块，agent 只靠 JSON Schema 就能选择并调用，
+不需要了解内部实现。
+
+## 目录结构
+
+```
+secagent/                 模块层
+├── core/
+│   ├── contract.py      # 模块契约：ModuleSpec / ModuleResult / 参数校验
+│   ├── registry.py      # 注册表：tool_schema 生成 + 参数校验 + 异常收敛
+│   └── db.py            # SQLite 台账：hosts / ports / scans / host_events
+├── modules/
+│   └── lan_scan/        # 局域网资产扫描（第 1 个模块）
+│       ├── module.py    # 模块入口（编排 + 落库 + 报告）
+│       ├── discovery.py # 网段推断 / ARP / ICMP / NetBIOS 命名
+│       ├── portscan.py  # TCP connect 探测 + banner 指纹
+│       ├── classify.py  # 端口/厂商 → 设备类型推断
+│       └── oui.py       # MAC 厂商库
+└── cli.py               # 命令行入口（不经过 agent 也能验证模块）
+
+agentui/                  对话界面
+├── app.py               # Flask：静态页 + SSE 流式接口
+├── agent.py             # 对话循环：LLM 决策 → 调用模块 → 结果回灌
+├── llm.py               # OpenAI 兼容的流式客户端
+├── config.py            # 模型地址/Key 配置（环境变量 > ui_config.json）
+└── static/index.html    # 单页聊天界面（零前端依赖）
+
+tests/test_core.py        离线自测
+start_ui.bat              一键启动界面
+```
+
+## 快速开始
+
+```bash
+# 1) 对话界面（推荐）
+python -m agentui          # 或双击 start_ui.bat，浏览器打开 http://127.0.0.1:8770
+# 2) 命令行直接跑模块
+python -m secagent lan_scan
+# 3) 自测
+python -m unittest discover -s tests -v
+```
+
+界面首次启动是**规则模式**（无需 Key）：能识别扫描/查台账类指令。
+点右上角 ⚙ 填入任意 OpenAI 兼容接口的 Key（DeepSeek / 通义 / 本地 vLLM）后，
+切换为**大模型模式**，由 LLM 自主决定调用哪个模块。
+
+也可用环境变量注入，不必落到配置文件：
+
+```bash
+set SECAGENT_API_KEY=sk-xxx
+set SECAGENT_BASE_URL=https://api.deepseek.com/v1
+set SECAGENT_MODEL=deepseek-chat
+```
+
+## 模块契约
+
+```python
+ModuleSpec(
+    name="lan_scan",           # 唯一名 = function-calling 的函数名
+    title="局域网资产扫描",
+    description="...",         # 给 LLM 看的"什么时候该调用我"
+    parameters={...},          # JSON Schema，直接塞进 tools 参数
+    handler=self.run,          # 真正执行
+    risk="medium",             # low / medium / high
+    destructive=False,         # True 时默认禁止自动执行
+)
+```
+
+调用结果统一信封：
+
+```python
+ModuleResult(
+    status="success",          # success / partial / error
+    summary="扫描 192.168.8.0/24 完成：存活 108 台……",  # 给 LLM 读的一句话
+    data={"hosts": [...], "stats": {...}},                # 给程序用的结构化数据
+    artifacts=["reports/lan_scan_20261124_142001.csv"],   # 落盘文件
+    error=None,
+    duration_ms=18600,
+)
+```
+
+注册与派发：
+
+```python
+from secagent.core.registry import build_default_registry
+
+registry = build_default_registry()
+registry.tool_schemas()                     # → 直接给 LLM 的 tools
+result = registry.dispatch("lan_scan", {"subnet": "192.168.8.0/24"})
+```
+
+## 已实现模块：lan_scan
+
+扫描本机所在网段（或指定网段）的存活主机，探测服务器特征端口，
+抓取 SSH/HTTP/TLS 指纹推断设备类型，把 IP/端口/类型等基本信息**增量**更新到 SQLite。
+
+| 参数 | 类型 | 缺省 | 说明 |
+|---|---|---|---|
+| `subnet` | string | 自动探测 | 目标网段，如 `192.168.8.0/24`，多个逗号分隔 |
+| `ports` | int[] | 40 个常见服务器端口 | 探测端口 |
+| `timeout_ms` | int | 350 | 单端口超时 |
+| `include_non_server` | bool | false | 结果是否包含非服务器设备 |
+| `exclude_ips` | string[] | [] | 排除的 IP |
+| `max_hosts` | int | 1024 | 主机数上限 |
+| `resolve_dns` | bool | true | 反向 DNS + NetBIOS 取主机名 |
+| `db_path` | string | data/secops.db | SQLite 路径 |
+
+命令行：
+
+```bash
+python -m secagent modules                  # 列出已注册模块与 schema
+python -m secagent lan_scan                 # 自动识别网段并扫描
+python -m secagent lan_scan --all           # 含非服务器设备
+python -m secagent lan_scan --json          # 结构化输出
+python -m unittest discover -s tests -v     # 离线自测
+```
+
+## 对话界面
+
+| 路由 | 说明 |
+|---|---|
+| `GET /` | 聊天页 |
+| `POST /api/chat` | 入参 `{"messages":[{"role":"user","content":"…"}]}`，返回 SSE 流 |
+| `GET/POST /api/config` | 读取/保存模型地址、模型名、API Key（Key 不回传明文） |
+| `GET /api/state` | 资产总览 + 当前模式 |
+| `GET /api/modules` | 已注册模块及其 function-calling schema |
+
+SSE 事件类型：
+
+| 事件 | 含义 |
+|---|---|
+| `mode` | 当前模式：`llm`（大模型）或 `rule`（未配 Key 的规则模式） |
+| `delta` | 一段增量文本（前端按 Markdown 渲染，支持表格） |
+| `tool_start` | 开始调用模块，带 `name` / `args` |
+| `tool_result` | 模块返回，带 `status` / `summary` / `duration_ms` |
+| `error` | 模型或模块异常 |
+| `done` | 本次回复结束 |
+
+对话循环最多 6 轮工具调用；工具结果会先压缩（只保留结论、统计和前 25 行明细）
+再回灌给模型，避免一次扫描的 100+ 行资产把上下文撑爆。
+
+## 数据表
+
+| 表 | 用途 |
+|---|---|
+| `hosts` | 资产台账，IP 唯一；`first_seen` 保留首次发现时间，`last_seen` 每次刷新 |
+| `ports` | 端口台账，`(host_id, port, proto)` 唯一；消失的端口置 `closed` 并记录 `closed_at` |
+| `scans` | 每次扫描的任务记录（网段、耗时、新增/更新/存活数） |
+| `host_events` | 变更事件：新资产、字段变化、端口开/关、掉线 |
+
+**增量更新语义**：同一 IP 重复扫描不会新增行，只更新 `last_seen`、`scan_count`
+和真正变化的字段；端口表保留历史关闭记录，供后续"资产变化"类问题使用。
+
+## 新增一个模块的步骤
+
+1. 在 `secagent/modules/<name>/` 下实现 `run(**params) -> ModuleResult`；
+2. 写一个 `ModuleSpec`（`name` 用 snake_case 动词短语，`description` 写清适用场景和副作用）；
+3. 在 `secagent/modules/__init__.py` 的 `build_registry()` 里注册；
+4. 在 `tests/` 加离线用例，确保不依赖真实设备也能验证解析与分类逻辑。
+
+## 已知限制
+
+* ICMP 被终端防火墙拦截时（本机即如此），发现阶段退化为 ARP 缓存 + TCP 探活，
+  **全程不响应扫描的主机会被漏掉**（本次 119 条 ARP 记录中 11 台未确认）。
+* 只探测 40 个常见端口，非标端口的服务不会被发现；可用 `ports` 参数扩展。
+* 设备类型是启发式推断（端口 + 厂商 + 是否网关），`confidence` 字段标注置信度。
+* 未做漏洞验证，只做服务识别；TCP connect 扫描会在目标日志留痕。

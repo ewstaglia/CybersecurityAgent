@@ -1,0 +1,150 @@
+"""离线自测：不依赖真实网络也能验证契约、分类规则和增量落库语义。
+
+运行：python -m unittest discover -s tests -v
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from secagent.core.contract import ModuleResult, ModuleSpec, ParamError
+from secagent.core.db import Database
+from secagent.modules.lan_scan import classify
+
+
+class TestSpecValidation(unittest.TestCase):
+    def setUp(self) -> None:
+        self.spec = ModuleSpec(
+            name="demo", title="演示", description="x",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "n": {"type": "integer", "minimum": 1, "maximum": 10},
+                    "flag": {"type": "boolean"},
+                    "mode": {"type": "string", "enum": ["a", "b"]},
+                },
+                "required": ["n"],
+                "additionalProperties": False,
+            },
+            handler=lambda **k: ModuleResult.ok("ok"),
+        )
+
+    def test_string_to_int_coercion(self) -> None:
+        self.assertEqual(self.spec.validate({"n": "5"})["n"], 5)
+
+    def test_required_missing(self) -> None:
+        with self.assertRaises(ParamError):
+            self.spec.validate({})
+
+    def test_range(self) -> None:
+        with self.assertRaises(ParamError):
+            self.spec.validate({"n": 99})
+
+    def test_enum(self) -> None:
+        with self.assertRaises(ParamError):
+            self.spec.validate({"n": 1, "mode": "c"})
+
+    def test_unknown_param(self) -> None:
+        with self.assertRaises(ParamError):
+            self.spec.validate({"n": 1, "bogus": 1})
+
+
+class TestClassify(unittest.TestCase):
+    def test_ssh_only_is_linux_server(self) -> None:
+        v = classify.classify([22])
+        self.assertEqual(v["device_type"], "Linux/Unix 服务器")
+        self.assertTrue(v["is_server"])
+
+    def test_rdp_is_windows_server(self) -> None:
+        v = classify.classify([135, 139, 445, 3389])
+        self.assertEqual(v["device_type"], "Windows 服务器")
+
+    def test_mysql_is_db(self) -> None:
+        v = classify.classify([22, 3306])
+        self.assertEqual(v["device_type"], "数据库/缓存服务器")
+
+    def test_cups_alone_is_not_printer(self) -> None:
+        # 631 单独出现多为 Linux 上的 CUPS，不应判成打印设备
+        v = classify.classify([22, 445, 631, 2049])
+        self.assertNotEqual(v["device_type"], "打印设备")
+
+    def test_printer_with_vendor(self) -> None:
+        v = classify.classify([80, 631], mac="3C:A8:2A:00:00:01")
+        self.assertEqual(v["device_type"], "打印设备")
+        self.assertFalse(v["is_server"])
+
+    def test_gateway_is_network_device(self) -> None:
+        v = classify.classify([23, 80, 443], ip="192.168.8.254",
+                              gateway_ip="192.168.8.254")
+        self.assertEqual(v["device_type"], "网络设备")
+        self.assertFalse(v["is_server"])
+
+    def test_iap_print_port(self) -> None:
+        v = classify.classify([9100])
+        self.assertEqual(v["device_type"], "打印设备")
+
+
+class TestDatabaseIncremental(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.mkdtemp()
+        self.db = Database(os.path.join(self.tmp, "t.db"))
+        self.scan1 = self.db.begin_scan("lan_scan", "10.0.0.0/24", {})
+        self.host = {
+            "ip": "10.0.0.5", "mac": "00:0C:29:00:00:01", "vendor": "VMware",
+            "hostname": "", "device_type": "Linux/Unix 服务器", "os_guess": "Linux/Unix",
+            "is_server": True, "open_ports": "22", "port_count": 1,
+            "last_seen": "2026-01-01T00:00:00+08:00",
+        }
+
+    def tearDown(self) -> None:
+        self.db.close()
+
+    def test_first_seen_preserved_on_rescan(self) -> None:
+        hid, created, _ = self.db.upsert_host(self.host, self.scan1)
+        self.assertTrue(created)
+        row1 = self.db.get_host("10.0.0.5")
+        self.assertEqual(row1["scan_count"], 1)
+
+        scan2 = self.db.begin_scan("lan_scan", "10.0.0.0/24", {})
+        hid2, created2, _ = self.db.upsert_host(
+            dict(self.host, device_type="Web 服务器", open_ports="22,80", port_count=2),
+            scan2)
+        self.assertFalse(created2)
+        self.assertEqual(hid, hid2)
+        row2 = self.db.get_host("10.0.0.5")
+        self.assertEqual(row2["first_seen"], row1["first_seen"])
+        self.assertEqual(row2["scan_count"], 2)
+        self.assertEqual(row2["device_type"], "Web 服务器")
+
+    def test_port_closed_when_disappears(self) -> None:
+        hid, _, _ = self.db.upsert_host(self.host, self.scan1)
+        self.db.sync_ports(hid, [{"port": 22, "service": "ssh", "category": "ssh"}])
+        opened, closed = self.db.sync_ports(hid, [{"port": 80, "service": "http",
+                                                   "category": "web"}])
+        self.assertEqual(opened, [80])
+        self.assertEqual(closed, [22])
+        states = {r["port"]: r["state"] for r in
+                  self.db.conn.execute("SELECT port, state FROM ports WHERE host_id=?", (hid,))}
+        self.assertEqual(states[22], "closed")
+        self.assertEqual(states[80], "open")
+
+    def test_event_recorded_for_new_host(self) -> None:
+        hid, _, _ = self.db.upsert_host(self.host, self.scan1)
+        events = [r["event"] for r in
+                  self.db.conn.execute("SELECT event FROM host_events WHERE host_id=?", (hid,))]
+        self.assertIn("new_host", events)
+
+    def test_mark_down(self) -> None:
+        self.db.upsert_host(self.host, self.scan1)
+        self.assertEqual(self.db.mark_down(["10.0.0.5"]), 1)
+        self.assertEqual(self.db.get_host("10.0.0.5")["status"], "down")
+        self.assertEqual(self.db.overview()["hosts_up"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

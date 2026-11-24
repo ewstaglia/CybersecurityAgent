@@ -1,0 +1,174 @@
+"""命令行入口：不经过 agent 也能直接验证模块。
+
+用法：
+    python -m secagent lan_scan                       # 自动识别网段并扫描
+    python -m secagent lan_scan --subnet 192.168.8.0/24
+    python -m secagent lan_scan --all                 # 连非服务器设备一起显示
+    python -m secagent lan_scan --json                # 输出完整结构化结果
+    python -m secagent modules                        # 列出已注册模块及 schema
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import unicodedata
+from typing import Any, Dict, List, Sequence
+
+from .core.registry import build_default_registry
+from .modules.lan_scan import portscan
+
+
+def _width(text: Any) -> int:
+    """终端显示宽度：中文/全角按 2 列计算。"""
+    return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1 for ch in str(text))
+
+
+def _cut(text: Any, limit: int) -> str:
+    text = str(text)
+    if _width(text) <= limit:
+        return text
+    out, used = "", 0
+    for ch in text:
+        step = 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+        if used + step > limit - 1:
+            break
+        out += ch
+        used += step
+    return out + "…"
+
+
+def _pad(text: Any, width: int) -> str:
+    text = str(text)
+    return text + " " * max(0, width - _width(text))
+
+
+def render_table(headers: Sequence[str], rows: List[Sequence[Any]],
+                 max_col: int = 34) -> str:
+    rows = [[_cut(c, max_col) for c in row] for row in rows]
+    widths = []
+    for idx, head in enumerate(headers):
+        widths.append(max([_width(head)] + [_width(r[idx]) for r in rows]))
+    sep = "+" + "+".join("-" * (w + 2) for w in widths) + "+"
+    lines = [sep, "| " + " | ".join(_pad(h, w) for h, w in zip(headers, widths)) + " |", sep]
+    for row in rows:
+        lines.append("| " + " | ".join(_pad(c, w) for c, w in zip(row, widths)) + " |")
+    lines.append(sep)
+    return "\n".join(lines)
+
+
+def _setup_stdout() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
+        except Exception:
+            pass
+
+
+def _print_overview(overview: Dict[str, Any]) -> None:
+    print("\n【数据库总览】")
+    print(f"  资产总数 {overview['hosts_total']}，在线 {overview['hosts_up']}，"
+          f"服务器 {overview['servers_up']}，开放端口 {overview['open_ports']}")
+    last = overview.get("last_scan") or {}
+    if last:
+        print(f"  最近一次扫描 #{last.get('id')} {last.get('subnet')} "
+              f"{last.get('started_at')} → {last.get('status')}")
+
+
+def cmd_modules(_args: argparse.Namespace) -> int:
+    registry = build_default_registry()
+    print("已注册模块：")
+    for spec in registry.specs():
+        flag = "破坏性" if spec.destructive else "只读"
+        print(f"  - {spec.name}（{spec.title}，风险 {spec.risk}，{flag}）")
+        print(f"    {spec.description}")
+    print("\nfunction-calling schema：")
+    print(json.dumps(registry.tool_schemas(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_lan_scan(args: argparse.Namespace) -> int:
+    registry = build_default_registry()
+    params: Dict[str, Any] = {
+        "timeout_ms": args.timeout_ms,
+        "include_non_server": args.all,
+        "resolve_dns": not args.no_dns,
+        "max_hosts": args.max_hosts,
+    }
+    if args.subnet:
+        params["subnet"] = args.subnet
+    if args.db:
+        params["db_path"] = args.db
+    if args.ports:
+        params["ports"] = [int(p) for p in args.ports.replace(",", " ").split()]
+
+    result = registry.dispatch("lan_scan", params)
+
+    if args.json:
+        print(result.to_json())
+        return 0 if result.status != "error" else 1
+
+    print(f"[{result.status}] {result.summary}")
+    if result.status == "error":
+        return 1
+
+    data = result.data or {}
+    hosts = data.get("hosts") or []
+    rows = [
+        [
+            h.get("ip"), h.get("hostname") or "-", h.get("mac") or "-",
+            h.get("vendor") or "-", h.get("device_type") or "-",
+            h.get("open_ports") or "-", h.get("first_seen") or "-",
+        ]
+        for h in hosts
+    ]
+    print()
+    print(render_table(["IP", "主机名", "MAC", "厂商", "类型", "开放端口", "首次发现"], rows))
+
+    excluded = data.get("excluded") or []
+    if excluded:
+        print(f"\n【已排除的非服务器设备 {len(excluded)} 台】")
+        print(render_table(["IP", "设备类型", "开放端口"],
+                           [[e["ip"], e["device_type"], e["open_ports"] or "-"] for e in excluded]))
+
+    stats = data.get("stats") or {}
+    timings = data.get("timings_ms") or {}
+    print(f"\n耗时 {result.duration_ms / 1000:.1f}s 明细：" +
+          "，".join(f"{k} {v}ms" for k, v in timings.items()))
+    print(f"端口数 {stats.get('ports_open', 0)}，新增 {stats.get('created', 0)}，"
+          f"更新 {stats.get('updated', 0)}，掉线 {stats.get('down', 0)}")
+    if data.get("overview"):
+        _print_overview(data["overview"])
+    if result.artifacts:
+        print("\n报告文件：" + "；".join(result.artifacts))
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="secagent", description="网络安全运维 agent 模块集")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("modules", help="列出已注册模块").set_defaults(func=cmd_modules)
+
+    p = sub.add_parser("lan_scan", help="局域网资产扫描并更新 SQLite")
+    p.add_argument("--subnet", help="目标网段，如 192.168.8.0/24（缺省自动探测）")
+    p.add_argument("--ports", help="自定义端口列表，逗号分隔")
+    p.add_argument("--timeout-ms", type=int, default=350, dest="timeout_ms")
+    p.add_argument("--all", action="store_true", help="结果中包含非服务器设备")
+    p.add_argument("--no-dns", action="store_true", help="跳过反向 DNS 解析")
+    p.add_argument("--max-hosts", type=int, default=1024, dest="max_hosts")
+    p.add_argument("--db", help="SQLite 路径，缺省 data/secops.db")
+    p.add_argument("--json", action="store_true", help="输出 JSON")
+    p.set_defaults(func=cmd_lan_scan)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    _setup_stdout()
+    args = build_parser().parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

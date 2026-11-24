@@ -1,0 +1,215 @@
+"""对话循环：LLM 决策 → 调用模块 → 结构化结果回灌 → 最终答复。
+
+没有配置 API Key 时进入"规则模式"：用关键词把请求映射到模块，
+保证界面在没有大模型也能完成一次真实的扫描/查询（演示与兜底用）。
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any, Dict, Iterator, List, Optional
+
+from secagent.core.db import Database
+from secagent.core.registry import build_default_registry
+from secagent.modules.lan_scan.module import PROJECT_ROOT
+
+from . import config, llm
+
+MAX_ROUNDS = 6
+DB_PATH = PROJECT_ROOT / "data" / "secops.db"
+
+SYSTEM_PROMPT = """你是 SecAgent，一个网络安全运维助手，运行在用户自己的内网环境里。
+你的能力来自已注册的运维模块（工具），请优先调用模块获取真实数据。
+
+行为准则：
+1. 凡是涉及"扫描/发现/资产/主机/端口/网段"的请求，先调用 lan_scan 模块，不要凭空回答。
+2. 回复用中文，简洁；展示列表时用 Markdown 表格，列数控制在 5 列以内。
+3. 调用模块前用一句话说明你要做什么；拿到结果后给结论和关键数字，不要粘贴原始 JSON。
+4. 结果为空、部分失败或被排除的设备，如实说明，不要编造数据。
+5. 只读操作可以直接执行；模块标了 destructive 时，必须先征得用户同意。
+6. 用户问"有哪些模块/能做什么"时，简要列出模块名和用途。"""
+
+
+def run(messages: List[Dict[str, Any]]) -> Iterator[Dict[str, Any]]:
+    """messages: [{"role": "user"/"assistant", "content": "..."}]"""
+    registry = build_default_registry()
+    cfg = config.load()
+    history = [m for m in messages if m.get("role") in ("user", "assistant")][-20:]
+
+    if not cfg.get("api_key"):
+        yield {"type": "mode", "mode": "rule"}
+        yield from _rule_mode(history, registry)
+        return
+
+    yield {"type": "mode", "mode": "llm"}
+    yield from _llm_mode(history, registry, cfg)
+
+
+# ---------------------------------------------------------------- LLM 模式
+def _llm_mode(messages: List[Dict[str, Any]], registry, cfg: Dict[str, Any]
+              ) -> Iterator[Dict[str, Any]]:
+    tools = registry.tool_schemas()
+    history: List[Dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}] + messages
+
+    for _round in range(MAX_ROUNDS):
+        text_parts: List[str] = []
+        calls: List[Dict[str, str]] = []
+        try:
+            for ev in llm.chat_stream(cfg, history, tools):
+                if ev["type"] == "delta":
+                    text_parts.append(ev["text"])
+                    yield ev
+                elif ev["type"] == "tool_calls":
+                    calls = ev["calls"]
+        except llm.LLMError as exc:
+            yield {"type": "error", "message": str(exc)}
+            return
+
+        if not calls:
+            return
+
+        assistant_calls = []
+        for idx, call in enumerate(calls):
+            assistant_calls.append({
+                "id": call.get("id") or f"call_{_round}_{idx}",
+                "type": "function",
+                "function": {"name": call["name"], "arguments": call.get("arguments") or "{}"},
+            })
+        history.append({
+            "role": "assistant",
+            "content": "".join(text_parts) or None,
+            "tool_calls": assistant_calls,
+        })
+
+        for idx, call in enumerate(calls):
+            name = call["name"]
+            try:
+                args = json.loads(call.get("arguments") or "{}")
+            except json.JSONDecodeError:
+                args = {}
+            if not isinstance(args, dict):
+                args = {}
+
+            yield {"type": "tool_start", "name": name, "args": args}
+            result = registry.dispatch(name, args)
+            yield {
+                "type": "tool_result", "name": name, "status": result.status,
+                "summary": result.summary, "duration_ms": result.duration_ms,
+                "artifacts": result.artifacts,
+            }
+            history.append({
+                "role": "tool",
+                "tool_call_id": assistant_calls[idx]["id"],
+                "content": json.dumps(_compact(result), ensure_ascii=False),
+            })
+
+    yield {"type": "delta", "text": "\n\n（已达到单轮最大工具调用次数，请继续提问或缩小范围。）"}
+
+
+def _compact(result) -> Dict[str, Any]:
+    """工具结果太长会撑爆上下文：保留结论 + 统计 + 前 25 行明细。"""
+    data = result.data or {}
+    out: Dict[str, Any] = {"status": result.status, "summary": result.summary}
+    if data.get("stats"):
+        out["stats"] = data["stats"]
+    if data.get("by_type"):
+        out["by_type"] = data["by_type"]
+    hosts = data.get("hosts")
+    if isinstance(hosts, list):
+        out["hosts_total"] = len(hosts)
+        out["hosts"] = [
+            {k: h.get(k) for k in ("ip", "hostname", "device_type", "open_ports")}
+            for h in hosts[:25]
+        ]
+    if data.get("excluded"):
+        out["excluded"] = data["excluded"][:10]
+    if result.artifacts:
+        out["artifacts"] = result.artifacts
+    if result.error:
+        out["error"] = result.error
+    return out
+
+
+# ---------------------------------------------------------------- 规则模式
+_SCAN_WORDS = ("扫描", "扫一下", "扫段", "探活", "资产发现", "发现主机", "扫网")
+_LIST_WORDS = ("台账", "清单", "列表", "有哪些", "多少台", "资产", "库存", "列出")
+_HELP_WORDS = ("模块", "能做什么", "帮助", "help", "怎么用")
+_CIDR = re.compile(r"\d{1,3}(?:\.\d{1,3}){3}/\d{1,2}")
+
+
+def _rule_mode(messages: List[Dict[str, Any]], registry) -> Iterator[Dict[str, Any]]:
+    text = ""
+    for msg in reversed(messages):
+        if msg.get("role") == "user":
+            text = str(msg.get("content") or "")
+            break
+
+    if any(w in text for w in _SCAN_WORDS):
+        params: Dict[str, Any] = {}
+        m = _CIDR.search(text)
+        if m:
+            params["subnet"] = m.group(0)
+        yield {"type": "tool_start", "name": "lan_scan", "args": params}
+        result = registry.dispatch("lan_scan", params)
+        yield {"type": "tool_result", "name": "lan_scan", "status": result.status,
+               "summary": result.summary, "duration_ms": result.duration_ms,
+               "artifacts": result.artifacts}
+        if result.status == "error":
+            yield {"type": "delta", "text": f"扫描失败：{result.error}"}
+            return
+        hosts = result.data.get("hosts") or []
+        yield {"type": "delta", "text": _hosts_markdown(result.summary, hosts)}
+        return
+
+    if any(w in text for w in _LIST_WORDS):
+        yield {"type": "delta", "text": _inventory_markdown()}
+        return
+
+    if any(w in text for w in _HELP_WORDS):
+        lines = ["当前已注册的模块：", ""]
+        for spec in registry.specs():
+            lines.append(f"- **{spec.name}**（{spec.title}，风险 {spec.risk}）：{spec.description[:60]}…")
+        lines += ["", "试试：「扫描局域网」「192.168.8.0/24 有哪些服务器」「列出资产台账」"]
+        yield {"type": "delta", "text": "\n".join(lines)}
+        return
+
+    yield {"type": "delta", "text": (
+        "当前是**规则模式**（未配置大模型 API Key），只能识别扫描/查询类指令，例如：\n\n"
+        "- 扫描局域网\n"
+        "- 192.168.8.0/24 有哪些服务器\n"
+        "- 列出资产台账\n\n"
+        "点右上角 ⚙ 填入 API Key 与模型地址后，即可用自然语言自由对话。")}
+
+
+def _hosts_markdown(summary: str, hosts: List[Dict[str, Any]], limit: int = 30) -> str:
+    head = f"{summary}\n\n| IP | 主机名 | 类型 | 开放端口 |\n|---|---|---|---|\n"
+    rows = []
+    for h in hosts[:limit]:
+        rows.append(f"| {h.get('ip')} | {h.get('hostname') or '-'} | "
+                    f"{h.get('device_type') or '-'} | {h.get('open_ports') or '-'} |")
+    tail = ""
+    if len(hosts) > limit:
+        tail = f"\n\n（共 {len(hosts)} 台，此处显示前 {limit} 台；完整清单见 reports/ 下的 CSV）"
+    return head + "\n".join(rows) + tail
+
+
+def _inventory_markdown(limit: int = 30) -> str:
+    if not DB_PATH.exists():
+        return "资产库还没有数据，先说一句「扫描局域网」建立台账。"
+    with Database(DB_PATH) as db:
+        overview = db.overview()
+        rows = db.list_hosts(servers_only=True)
+    lines = [
+        f"资产库共 {overview['hosts_total']} 条记录，在线 {overview['hosts_up']} 台，"
+        f"其中服务器 {overview['servers_up']} 台，开放端口 {overview['open_ports']} 个。",
+        "",
+        "| IP | 主机名 | 类型 | 开放端口 |",
+        "|---|---|---|---|",
+    ]
+    for r in rows[:limit]:
+        lines.append(f"| {r['ip']} | {r['hostname'] or '-'} | {r['device_type'] or '-'} | "
+                     f"{r['open_ports'] or '-'} |")
+    if len(rows) > limit:
+        lines.append(f"| … | 共 {len(rows)} 台 | | |")
+    return "\n".join(lines)

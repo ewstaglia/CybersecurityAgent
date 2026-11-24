@@ -1,0 +1,20 @@
+# 依赖缓存
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 运行产物：数据库、扫描报告、界面配置（含 API Key，绝不入库）
+data/
+reports/
+*.db
+*.db-shm
+*.db-wal
+*.log
+
+# 编辑器
+.idea/
+.vscode/
+*.swp
+.DS_Store
