@@ -161,18 +161,54 @@ def cmd_asset_table(args: argparse.Namespace) -> int:
     if result.status == "error":
         return 1
 
-    rows = [
+    rows = data.get("rows") or []
+    show_cred = bool(data.get("credential_count"))
+    headers = ["IP", "主机名", "类型", "开放端口", "状态"]
+    table_rows = [
         [r.get("ip"), r.get("hostname") or "-", r.get("device_type") or "-",
          r.get("open_ports") or "-", r.get("status") or "-"]
-        for r in (data.get("rows") or [])
+        for r in rows
     ]
+    if show_cred:
+        headers.append("凭证")
+        for row, r in zip(table_rows, rows):
+            row.append(f"✓ {r['credential']}" if r.get("credential") else "—")
     print()
-    print(render_table(["IP", "主机名", "类型", "开放端口", "状态"], rows))
+    print(render_table(headers, table_rows))
     if data.get("by_type"):
         print("\n按类型：" + "，".join(f"{k} {v}" for k, v in data["by_type"].items()))
     if data.get("notice"):
         print(data["notice"])
     return 0
+
+
+def cmd_credential(args: argparse.Namespace) -> int:
+    import getpass
+
+    registry = build_default_registry()
+    password = args.password or ""
+    private_key = args.private_key or ""
+    if not password and not private_key:
+        if not args.ask:
+            print("缺少凭证：请用 --password 或 --private-key 提供，"
+                  "或用 --ask 交互输入（不回显）。")
+            return 2
+        password = getpass.getpass("登录密码（输入不回显）: ")
+    params: Dict[str, Any] = {
+        "ip": args.ip, "username": args.user or "",
+        "password": password, "private_key": private_key,
+        "secret_type": "key" if private_key else "password",
+        "protocol": args.protocol, "note": args.note or "",
+    }
+    if args.port:
+        params["port"] = args.port
+    if args.db:
+        params["db_path"] = args.db
+    result = registry.dispatch("credential_save", params)
+    print(f"[{result.status}] {result.summary}")
+    if result.error:
+        print(f"原因：{result.error}")
+    return 0 if result.status != "error" else 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -199,6 +235,18 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--db", help="SQLite 路径，缺省 data/secops.db")
     t.add_argument("--json", action="store_true", help="输出 JSON")
     t.set_defaults(func=cmd_asset_table)
+
+    c = sub.add_parser("credential", help="登记设备登录凭证（加密存储）")
+    c.add_argument("--ip", required=True, help="目标设备 IP")
+    c.add_argument("--user", required=True, help="登录用户名")
+    c.add_argument("--password", help="登录密码（省略则交互输入，避免留在命令历史里）")
+    c.add_argument("--private-key", dest="private_key", help="私钥内容（与 --password 二选一）")
+    c.add_argument("--ask", action="store_true", help="交互输入密码（不回显）")
+    c.add_argument("--protocol", default="ssh", choices=["ssh", "rdp", "web", "other"])
+    c.add_argument("--port", type=int)
+    c.add_argument("--note")
+    c.add_argument("--db", help="SQLite 路径，缺省 data/secops.db")
+    c.set_defaults(func=cmd_credential)
     return parser
 
 

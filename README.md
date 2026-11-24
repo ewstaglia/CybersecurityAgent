@@ -11,7 +11,8 @@ secagent/                 模块层
 ├── core/
 │   ├── contract.py      # 模块契约：ModuleSpec / ModuleResult / 参数校验
 │   ├── registry.py      # 注册表：tool_schema 生成 + 参数校验 + 异常收敛
-│   └── db.py            # SQLite 台账：hosts / ports / scans / host_events
+│   └── db.py            # SQLite 台账：hosts / ports / scans / host_events / credentials
+│   └── secrets.py       # 凭证加密（DPAPI / 本地密钥兜底）
 ├── modules/
 │   ├── lan_scan/        # 局域网资产扫描（主动探测）
 │   │   ├── module.py    # 模块入口（编排 + 落库 + 报告）
@@ -21,7 +22,9 @@ secagent/                 模块层
 │   │   └── oui.py       # MAC 厂商库
 │   ├── asset_query/     # 资产库查询（只读）
 │   │   └── module.py
-│   └── asset_table/     # 资产台账展示（只读）
+│   ├── asset_table/     # 资产台账展示（只读）
+│   │   └── module.py
+│   └── credential/      # 设备凭证登记（加密写入）
 │       └── module.py
 └── cli.py               # 命令行入口（不经过 agent 也能验证模块）
 
@@ -166,6 +169,38 @@ python -m secagent asset_table            # 终端表格
 python -m secagent asset_table --servers-only --limit 20
 ```
 
+### credential_save — 设备凭证登记（risk=medium）
+
+用户提供登录凭证（用户名 + 密码/私钥），加密后与设备基本信息一起存进 SQLite，
+供后续登录类模块使用。**凭证只能通过这个模块写入**，`lan_scan` / `asset_query` / `asset_table` 都不碰这张表。
+
+| 参数 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ip` | string | ✓ | 目标设备，必须已在资产库 |
+| `username` | string | ✓ | 登录账号 |
+| `password` | string | 二选一 | 登录密码 |
+| `private_key` | string | 二选一 | 私钥内容 |
+| `secret_type` | enum | | `password` / `key`，缺省 password |
+| `protocol` | enum | | `ssh` / `rdp` / `web` / `other`，缺省 ssh |
+| `port` | int | | 缺省按协议（22/3389/443） |
+| `note` | string | | 备注 |
+
+**缺凭证就报错**：只给 IP 不给用户名 → `缺少用户名`；用户名有了但没密码/私钥 → `缺少凭证内容，我不会猜测、也不会用占位符代替真实凭证`。
+agent 侧也被要求先索取、再调用，禁止编造。
+
+安全设计：
+
+- 加密：Windows 用 **DPAPI**（绑定当前用户，换用户/换机器解不开）；其他平台退回 `data/.secret.key` + HMAC 校验
+- 落库只有密文，形如 `dpapi:AQAAANCMnd8BFdERj…`
+- 任何返回都是脱敏的（`secret: "******"`），模型与日志都拿不到明文
+- 写入留痕：`host_events` 记一条 `credential_set`
+- 台账里多一列「凭证」，显示 `✓ 用户名`，**列只在库里存在凭证时才出现**
+
+```bash
+python -m secagent credential --ip 192.168.8.107 --user root --password 'xxx'
+python -m secagent credential --ip 192.168.8.107 --user root --ask   # 交互输入，不进命令历史
+```
+
 ## 对话界面
 
 | 路由 | 说明 |
@@ -205,7 +240,8 @@ SSE 事件类型：
 | `hosts` | 资产台账，IP 唯一；`first_seen` 保留首次发现时间，`last_seen` 每次刷新 |
 | `ports` | 端口台账，`(host_id, port, proto)` 唯一；消失的端口置 `closed` 并记录 `closed_at` |
 | `scans` | 每次扫描的任务记录（网段、耗时、新增/更新/存活数） |
-| `host_events` | 变更事件：新资产、字段变化、端口开/关、掉线 |
+| `host_events` | 变更事件：新资产、字段变化、端口开/关、掉线、凭证变更 |
+| `credentials` | 设备登录凭证，与 `hosts` 一对一；密文列 `secret_enc`，只由 `credential_save` 写入 |
 
 **增量更新语义**：同一 IP 重复扫描不会新增行，只更新 `last_seen`、`scan_count`
 和真正变化的字段；端口表保留历史关闭记录，供后续"资产变化"类问题使用。

@@ -68,7 +68,16 @@ def _age_text(then: Optional[datetime]) -> str:
     return f"{int(seconds // 86400)} 天前"
 
 
-def _markdown(rows: List[Dict[str, Any]]) -> str:
+def _markdown(rows: List[Dict[str, Any]], cred_map: Optional[Dict[str, str]] = None) -> str:
+    if cred_map:
+        head = "| IP | 主机名 | 类型 | 开放端口 | 状态 | 凭证 |\n|---|---|---|---|---|---|\n"
+        body = "\n".join(
+            f"| {r['ip']} | {r.get('hostname') or '-'} | {r.get('device_type') or '-'} | "
+            f"{r.get('open_ports') or '-'} | {STATUS_TEXT.get(r.get('status'), r.get('status') or '-')} | "
+            f"{('✓ ' + cred_map[r['ip']]) if r['ip'] in cred_map else '—'} |"
+            for r in rows
+        )
+        return head + body
     head = "| IP | 主机名 | 类型 | 开放端口 | 状态 |\n|---|---|---|---|---|\n"
     body = "\n".join(
         f"| {r['ip']} | {r.get('hostname') or '-'} | {r.get('device_type') or '-'} | "
@@ -130,6 +139,7 @@ class AssetTableModule:
             if servers_only:
                 sql += " WHERE is_server=1"
             rows = [dict(r) for r in db.conn.execute(sql)]
+            cred_map = db.credential_map()
             scan = db.conn.execute(
                 "SELECT id, subnet, started_at, finished_at FROM scans "
                 "WHERE status='success' ORDER BY id DESC LIMIT 1").fetchone()
@@ -150,7 +160,7 @@ class AssetTableModule:
         for r in rows:
             by_type[r.get("device_type") or "未知"] = by_type.get(r.get("device_type") or "未知", 0) + 1
 
-        markdown = _markdown(rows)
+        markdown = _markdown(rows, cred_map)
         head_line = (f"数据更新时间：{updated.strftime('%Y-%m-%d %H:%M:%S') if updated else '未知'}"
                      f"（{age}）"
                      + (f"，来自扫描 #{scan['id']} {scan['subnet']}" if scan else ""))
@@ -169,9 +179,11 @@ class AssetTableModule:
                 "open_ports": r.get("open_ports") or "",
                 "status": STATUS_TEXT.get(r.get("status"), r.get("status")),
                 "is_server": bool(r.get("is_server")),
+                "credential": cred_map.get(r["ip"], ""),
                 "first_seen": r.get("first_seen"), "last_seen": r.get("last_seen"),
             } for r in rows],
             "by_type": by_type,
+            "credential_count": len(cred_map),
             "markdown": markdown,
             "header": head_line,
             "notice": notice,

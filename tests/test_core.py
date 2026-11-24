@@ -239,5 +239,86 @@ class TestAssetTable(unittest.TestCase):
         self.assertEqual(result.data["count"], 4)
 
 
+class TestCredential(unittest.TestCase):
+    def setUp(self) -> None:
+        from secagent.modules.credential import CredentialModule
+        self.tmp = tempfile.mkdtemp()
+        self.db_path = os.path.join(self.tmp, "c.db")
+        db = Database(self.db_path)
+        scan = db.begin_scan("lan_scan", "10.0.0.0/24", {})
+        db.upsert_host({"ip": "10.0.0.5", "device_type": "Linux/Unix 服务器",
+                        "is_server": True, "open_ports": "22", "port_count": 1}, scan)
+        db.finish_scan(scan, "success", {})
+        db.close()
+        self.mod = CredentialModule(self.db_path)
+
+    def _read(self):
+        return Database(self.db_path)
+
+    def test_missing_ip_errors(self) -> None:
+        r = self.mod.run(ip="", username="root", password="x")
+        self.assertEqual(r.status, "error")
+        self.assertIn("IP", r.error)
+
+    def test_missing_username_errors(self) -> None:
+        r = self.mod.run(ip="10.0.0.5", username="", password="x")
+        self.assertEqual(r.status, "error")
+        self.assertIn("用户名", r.error)
+
+    def test_missing_secret_errors(self) -> None:
+        r = self.mod.run(ip="10.0.0.5", username="root")
+        self.assertEqual(r.status, "error")
+        self.assertIn("缺少凭证内容", r.error)
+        # 未落库
+        with Database(self.db_path) as db:
+            self.assertEqual(db.conn.execute("SELECT COUNT(*) FROM credentials").fetchone()[0], 0)
+
+    def test_save_masks_and_encrypts(self) -> None:
+        r = self.mod.run(ip="10.0.0.5", username="root", password="S3cret!中文")
+        self.assertEqual(r.status, "success")
+        self.assertEqual(r.data["secret_masked"], "******")
+        self.assertNotIn("S3cret", str(r.data))
+        with Database(self.db_path) as db:
+            row = db.conn.execute("SELECT secret_enc FROM credentials").fetchone()
+            self.assertNotIn("S3cret", row["secret_enc"])
+            cred = db.get_credential("10.0.0.5", reveal=True)
+            self.assertEqual(cred["secret"], "S3cret!中文")
+            self.assertEqual(cred["username"], "root")
+            self.assertEqual(db.get_credential("10.0.0.5")["secret"], "******")
+
+    def test_update_keeps_single_row(self) -> None:
+        self.mod.run(ip="10.0.0.5", username="root", password="a")
+        r2 = self.mod.run(ip="10.0.0.5", username="admin", password="b")
+        self.assertEqual(r2.status, "success")
+        self.assertFalse(r2.data["created"])
+        with Database(self.db_path) as db:
+            self.assertEqual(db.conn.execute("SELECT COUNT(*) FROM credentials").fetchone()[0], 1)
+            self.assertEqual(db.get_credential("10.0.0.5", reveal=True)["secret"], "b")
+
+    def test_unknown_host_errors(self) -> None:
+        r = self.mod.run(ip="10.0.0.99", username="root", password="x")
+        self.assertEqual(r.status, "error")
+        self.assertIn("资产库里没有", r.error)
+
+    def test_scan_does_not_touch_credentials(self) -> None:
+        self.mod.run(ip="10.0.0.5", username="root", password="keepme")
+        with Database(self.db_path) as db:
+            scan = db.begin_scan("lan_scan", "10.0.0.0/24", {})
+            hid, _, _ = db.upsert_host({"ip": "10.0.0.5", "device_type": "Web 服务器",
+                                        "is_server": True, "open_ports": "22,80",
+                                        "port_count": 2}, scan)
+            db.sync_ports(hid, [{"port": 22}, {"port": 80}])
+            db.finish_scan(scan, "success", {})
+            self.assertEqual(db.get_credential("10.0.0.5", reveal=True)["secret"], "keepme")
+
+    def test_asset_table_has_credential_column(self) -> None:
+        from secagent.modules.asset_table import AssetTableModule
+        self.mod.run(ip="10.0.0.5", username="root", password="x")
+        result = AssetTableModule(self.db_path).run()
+        self.assertIn("凭证", result.data["markdown"].split("\n")[0])
+        self.assertIn("✓ root", result.data["markdown"])
+        self.assertEqual(result.data["credential_count"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

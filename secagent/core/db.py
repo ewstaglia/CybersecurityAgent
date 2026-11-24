@@ -84,6 +84,21 @@ CREATE TABLE IF NOT EXISTS host_events (
     detail    TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_events_host ON host_events(host_id, ts);
+
+-- 登录凭证：与设备基本信息一一对应，密文存储，只允许 credential 模块写入
+CREATE TABLE IF NOT EXISTS credentials (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    host_id     INTEGER NOT NULL UNIQUE REFERENCES hosts(id) ON DELETE CASCADE,
+    username    TEXT NOT NULL,
+    secret_enc  TEXT NOT NULL,
+    secret_type TEXT NOT NULL DEFAULT 'password',
+    protocol    TEXT DEFAULT 'ssh',
+    port        INTEGER,
+    note        TEXT,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    updated_by  TEXT DEFAULT 'credential_save'
+);
 """
 
 
@@ -271,6 +286,66 @@ class Database:
         self.conn.execute(
             "INSERT INTO host_events(host_id, ts, scan_id, event, detail) VALUES (?,?,?,?,?)",
             (host_id, now_iso(), scan_id, event, detail))
+
+    # ----------------------------------------------------------------- 凭证
+    def set_credential(self, ip: str, username: str, secret: str,
+                       secret_type: str = "password", protocol: str = "ssh",
+                       port: Optional[int] = None, note: Optional[str] = None) -> Dict[str, Any]:
+        """保存/更新设备登录凭证（密文落库）。
+
+        只允许 credential 模块调用：lan_scan 等其他模块不得写这张表。
+        """
+        from .secrets import encrypt
+
+        host = self.get_host(ip)
+        if host is None:
+            raise ValueError(f"资产库里没有 {ip}，请先扫描或登记该设备")
+        host_id = int(host["id"])
+        now = now_iso()
+        enc = encrypt(secret)
+
+        existing = self.conn.execute(
+            "SELECT id, created_at FROM credentials WHERE host_id=?", (host_id,)).fetchone()
+        if existing:
+            self.conn.execute(
+                "UPDATE credentials SET username=?, secret_enc=?, secret_type=?, protocol=?, "
+                "port=?, note=?, updated_at=?, updated_by='credential_save' WHERE id=?",
+                (username, enc, secret_type, protocol, port, note, now, int(existing["id"])))
+            created, created_at = False, existing["created_at"]
+        else:
+            self.conn.execute(
+                "INSERT INTO credentials(host_id, username, secret_enc, secret_type, protocol, "
+                "port, note, created_at, updated_at, updated_by) "
+                "VALUES (?,?,?,?,?,?,?,?,?,'credential_save')",
+                (host_id, username, enc, secret_type, protocol, port, note, now, now))
+            created, created_at = True, now
+        self.conn.commit()
+        self.record_event(host_id, None, "credential_set",
+                          f"凭证{'创建' if created else '更新'}：{username} / {protocol}")
+        return {"ip": ip, "username": username, "protocol": protocol, "port": port,
+                "secret_type": secret_type, "created": created,
+                "created_at": created_at, "updated_at": now}
+
+    def get_credential(self, ip: str, reveal: bool = False) -> Optional[Dict[str, Any]]:
+        """内部读取（供登录类模块使用）。默认脱敏，绝不把明文交给模型。"""
+        from .secrets import decrypt
+
+        row = self.conn.execute(
+            "SELECT c.* FROM credentials c JOIN hosts h ON h.id=c.host_id WHERE h.ip=?",
+            (ip,)).fetchone()
+        if row is None:
+            return None
+        return {
+            "ip": ip, "username": row["username"], "protocol": row["protocol"],
+            "port": row["port"], "secret_type": row["secret_type"],
+            "updated_at": row["updated_at"], "note": row["note"],
+            "secret": decrypt(row["secret_enc"]) if reveal else "******",
+        }
+
+    def credential_map(self) -> Dict[str, str]:
+        """{ip: username}，给展示类模块标注"是否有凭证"。"""
+        return {r["ip"]: r["username"] for r in self.conn.execute(
+            "SELECT h.ip, c.username FROM credentials c JOIN hosts h ON h.id=c.host_id")}
 
     # ----------------------------------------------------------------- 查询
     def list_hosts(self, servers_only: bool = True, status: str = "up") -> List[sqlite3.Row]:

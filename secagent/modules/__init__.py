@@ -7,6 +7,7 @@ from typing import Optional
 from ..core.registry import ModuleRegistry
 from .asset_query import AssetQueryModule
 from .asset_table import AssetTableModule
+from .credential import CredentialModule
 from .lan_scan import LanScanModule
 
 
@@ -15,7 +16,9 @@ def build_registry(db_path: Optional[str] = None) -> ModuleRegistry:
     registry.register(LanScanModule(db_path).spec())
     registry.register(AssetQueryModule(db_path).spec())
     registry.register(AssetTableModule(db_path).spec())
+    registry.register(CredentialModule(db_path).spec())
     return registry
 
 
-__all__ = ["build_registry", "LanScanModule", "AssetQueryModule", "AssetTableModule"]
+__all__ = ["build_registry", "LanScanModule", "AssetQueryModule",
+           "AssetTableModule", "CredentialModule"]
