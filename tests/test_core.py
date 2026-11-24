@@ -319,6 +319,16 @@ class TestCredential(unittest.TestCase):
         self.assertIn("✓ root", result.data["markdown"])
         self.assertEqual(result.data["credential_count"], 1)
 
+    def test_asset_query_exposes_credential(self) -> None:
+        from secagent.modules.asset_query import AssetQueryModule
+        self.mod.run(ip="10.0.0.5", username="root", password="x")
+        q = AssetQueryModule(self.db_path)
+        only = q.run(only_with_credential=True)
+        self.assertEqual(only.data["count"], 1)
+        self.assertEqual(only.data["hosts"][0]["credential"], "root")
+        # 没有凭证的主机不会被这个筛选命中
+        self.assertEqual(q.run(only_with_credential=False).data["hosts"][0]["credential"], "root")
+
 
 if __name__ == "__main__":
     unittest.main()

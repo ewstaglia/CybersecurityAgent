@@ -49,6 +49,8 @@ class AssetQueryModule:
                              "description": "只返回开放了该端口的主机"},
                     "status": {"type": "string", "enum": ["up", "down", "any"], "default": "up",
                                "description": "在线状态筛选"},
+                    "only_with_credential": {"type": "boolean", "default": False,
+                                             "description": "只看已登记登录凭证的主机"},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 50},
                     "include_events": {"type": "boolean", "default": False,
                                        "description": "是否附带最近变更事件"},
@@ -71,6 +73,7 @@ class AssetQueryModule:
     def run(self, server_only: bool = True, device_type: str = "",
             keyword: str = "", port: Optional[int] = None, status: str = "up",
             limit: int = 50, include_events: bool = False,
+            only_with_credential: bool = False,
             db_path: Optional[str] = None) -> ModuleResult:
         db_file = Path(db_path).expanduser() if db_path else self.db_path
         if not db_file.exists():
@@ -96,6 +99,8 @@ class AssetQueryModule:
             sql += (" AND EXISTS (SELECT 1 FROM ports p WHERE p.host_id=hosts.id"
                     " AND p.port=? AND p.state='open')")
             args.append(int(port))
+        if only_with_credential:
+            sql += " AND EXISTS (SELECT 1 FROM credentials c WHERE c.host_id=hosts.id)"
 
         with Database(db_file) as db:
             rows = [dict(r) for r in db.conn.execute(sql, args)]
@@ -103,6 +108,7 @@ class AssetQueryModule:
             rows.sort(key=lambda r: _ip_key(r["ip"]))
             rows = rows[:limit]
             stats = db.overview()
+            cred_map = db.credential_map()
             events = [dict(r) for r in db.recent_events(10)] if include_events else []
 
         conds = []
@@ -123,15 +129,18 @@ class AssetQueryModule:
             "os_guess": r.get("os_guess") or "",
             "open_ports": r.get("open_ports") or "",
             "port_count": r.get("port_count") or 0,
+            "credential": cred_map.get(r["ip"], ""),
             "status": r.get("status"), "first_seen": r.get("first_seen"),
             "last_seen": r.get("last_seen"),
         } for r in rows]
 
         summary = (f"资产库共 {stats['hosts_total']} 条记录（在线 {stats['hosts_up']} 台、"
                    f"服务器 {stats['servers_up']} 台）。条件：{cond_text}，命中 {total} 台"
-                   + (f"，返回前 {len(hosts)} 台。" if total > len(hosts) else "。"))
+                   + (f"，返回前 {len(hosts)} 台。" if total > len(hosts) else "。")
+                   + (f" 全库已登记登录凭证 {len(cred_map)} 台。" if cred_map else ""))
 
         return ModuleResult.ok(summary, data={
             "count": total, "shown": len(hosts), "hosts": hosts,
             "stats": stats, "events": events, "db_path": str(db_file),
+            "credential_count": len(cred_map),
         })
