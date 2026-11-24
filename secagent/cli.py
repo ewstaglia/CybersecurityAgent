@@ -228,6 +228,29 @@ def cmd_auth_check(args: argparse.Namespace) -> int:
     return 0 if result.status != "error" else 1
 
 
+def cmd_facts(args: argparse.Namespace) -> int:
+    registry = build_default_registry()
+    params: Dict[str, Any] = {"ip": args.ip, "confirm": args.confirm,
+                              "profile": args.profile, "dry_run": args.dry_run}
+    if args.db:
+        params["db_path"] = args.db
+    result = registry.dispatch("host_facts", params)
+    print(f"[{result.status}] {result.summary}")
+    if result.error:
+        print("原因：", result.error)
+        return 1
+    d = (result.data or {}).get("derived") or {}
+    if d:
+        print("\n系统：", d.get("os_name") or "-", "| 内核", d.get("kernel") or "-",
+              "| 架构", d.get("arch") or "-")
+        print("主机：", d.get("hostname") or "-", "| CPU", d.get("cpu"), "核",
+              "| 内存", d.get("mem_total_mb"), "MB")
+        print("磁盘：", d.get("disk_line") or "-")
+        print("运行：", d.get("uptime_days"), "天 | 负载", d.get("load") or "-")
+    print("主机密钥指纹：", (result.data or {}).get("host_key_fp", "-"))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="secagent", description="网络安全运维 agent 模块集")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -274,6 +297,16 @@ def build_parser() -> argparse.ArgumentParser:
                    help="只探测通道，不实际登录")
     a.add_argument("--db", help="SQLite 路径，缺省 data/secops.db")
     a.set_defaults(func=cmd_auth_check)
+
+    f = sub.add_parser("facts", help="登录设备采集配置（SSH，只读）")
+    f.add_argument("--ip", required=True, help="目标设备 IP")
+    f.add_argument("--profile", default="basic", choices=["basic", "full"],
+                   help="basic=系统/硬件概览；full=加网络/账号/服务")
+    f.add_argument("--confirm", action="store_true", help="确认执行真实登录")
+    f.add_argument("--dry-run", action="store_true", dest="dry_run",
+                   help="只检查凭证与端口，不登录")
+    f.add_argument("--db", help="SQLite 路径，缺省 data/secops.db")
+    f.set_defaults(func=cmd_facts)
     return parser
 
 

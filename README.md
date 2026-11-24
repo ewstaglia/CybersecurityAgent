@@ -11,7 +11,7 @@ secagent/                 模块层
 ├── core/
 │   ├── contract.py      # 模块契约：ModuleSpec / ModuleResult / 参数校验
 │   ├── registry.py      # 注册表：tool_schema 生成 + 参数校验 + 异常收敛
-│   └── db.py            # SQLite 台账：hosts / ports / scans / host_events / credentials
+│   ├── db.py            # SQLite 台账：hosts / ports / scans / host_events / credentials / host_facts
 │   └── secrets.py       # 凭证加密（DPAPI / 本地密钥兜底）
 ├── modules/
 │   ├── lan_scan/        # 局域网资产扫描（主动探测）
@@ -24,7 +24,11 @@ secagent/                 模块层
 │   │   └── module.py
 │   ├── asset_table/     # 资产台账展示（只读）
 │   │   └── module.py
-│   └── credential/      # 设备凭证登记（加密写入）
+│   ├── credential/      # 设备凭证登记（加密写入）
+│   │   └── module.py
+│   ├── auth_check/      # 凭证登录校验（SMB）
+│   │   └── module.py
+│   └── host_facts/      # 登录采集配置（SSH）
 │       └── module.py
 └── cli.py               # 命令行入口（不经过 agent 也能验证模块）
 
@@ -230,6 +234,37 @@ python -m secagent auth_check --ip 192.168.8.128 --check shares --confirm
 > 实测结论：本机环境对远端 445 的 SMB 报文会被重置（对照组 192.168.8.103/.58 同样被 RST，
 > 而回环 SMB 正常），因此在本机无法完成远端凭证校验。模块把这归为"超时/无法判定"，
 > 不会误报成密码错误。
+
+### host_facts — 设备配置采集（risk=high，destructive）
+
+用已登记凭证通过 **SSH** 登录，执行**只读**命令采集配置，结果存进 `host_facts` 表（保留最近 10 次快照）。
+
+| 参数 | 类型 | 缺省 | 说明 |
+|---|---|---|---|
+| `ip` | string | 必填 | 目标设备，需已登记 SSH 凭证 |
+| `confirm` | bool | **false** | 必须 true 才登录，否则拒绝且不发请求 |
+| `profile` | enum | `basic` | `basic`：OS/内核/CPU/内存/磁盘/负载/运行时长；`full`：另加网卡、路由、DNS、监听端口、账号、服务、包数、cron |
+| `timeout` | int | 20 | 连接与命令超时 |
+| `dry_run` | bool | false | 只查凭证与端口 |
+
+工程细节：
+
+- **兼容老系统**：OpenSSH 5.3 这类只给 `ssh-rsa`(SHA-1) 的服务器，先常规协商、失败再降级重试
+- **主机密钥 TOFU**：首次记录指纹到 `host_keys`，之后每次比对，**指纹变化立即中止**（防中间件冒充/重装未告知）
+- **只读命令**：`cat /proc/*`、`df`、`netstat`、`chkconfig`、`rpm -qa | wc -l`，不改目标
+- 凭证只在模块内解密，输出里没有明文
+- 失败分类：认证失败 / 端口不可达 / 超时 / 指纹变化，分别给不同提示
+
+```bash
+python -m secagent facts --ip 192.168.8.35 --confirm --profile full
+```
+
+依赖：仅本模块需要 `paramiko`。全局 site-packages 受限时装到项目内：
+
+```bash
+python -m pip install paramiko --target ./.deps
+set PYTHONPATH=%CD%\.deps
+```
 
 ## 对话界面
 

@@ -377,5 +377,76 @@ class TestAuthCheck(unittest.TestCase):
         self.assertEqual(CODE_MEANING[1909], "账户已被锁定")
 
 
+class TestHostFacts(unittest.TestCase):
+    def setUp(self) -> None:
+        from secagent.modules.credential import CredentialModule
+        from secagent.modules.host_facts import HostFactsModule
+        self.tmp = tempfile.mkdtemp()
+        self.db_path = os.path.join(self.tmp, "f.db")
+        db = Database(self.db_path)
+        scan = db.begin_scan("lan_scan", "10.0.0.0/24", {})
+        db.upsert_host({"ip": "127.0.0.1", "device_type": "Linux/Unix 服务器",
+                        "is_server": True, "open_ports": "22", "port_count": 1}, scan)
+        db.finish_scan(scan, "success", {})
+        db.close()
+        CredentialModule(self.db_path).run(ip="127.0.0.1", username="root", password="x")
+        self.mod = HostFactsModule(self.db_path)
+
+    def test_requires_confirm(self) -> None:
+        r = self.mod.run(ip="127.0.0.1", confirm=False)
+        self.assertEqual(r.status, "error")
+        self.assertIn("需要用户明确同意", r.error)
+
+    def test_no_credential(self) -> None:
+        db = Database(self.db_path)
+        scan = db.begin_scan("lan_scan", "10.0.0.0/24", {})
+        db.upsert_host({"ip": "127.0.0.2", "device_type": "Linux/Unix 服务器",
+                        "is_server": True, "open_ports": "22", "port_count": 1}, scan)
+        db.finish_scan(scan, "success", {})
+        db.close()
+        r = self.mod.run(ip="127.0.0.2", confirm=True)
+        self.assertEqual(r.status, "error")
+        self.assertIn("还没有登记凭证", r.error)
+
+    def test_dry_run(self) -> None:
+        r = self.mod.run(ip="127.0.0.1", confirm=True, dry_run=True)
+        self.assertEqual(r.status, "success")
+        self.assertFalse(r.data["executed"])
+
+    def test_parse_and_derive(self) -> None:
+        from secagent.modules.host_facts.module import _derive, _parse_sections
+        text = ("###os\nCentOS release 6.5 (Final)\n###kernel\n2.6.32-431\n"
+                "###cpu\n4\n###mem\nMemTotal:        8193408 kB\n"
+                "###disk\n/dev/mapper/lv_root 41G 38G 724M 99% /\n"
+                "###uptime\n66974193.44 255834811.88\n")
+        sections = _parse_sections(text)
+        self.assertEqual(sections["kernel"], "2.6.32-431")
+        d = _derive(sections)
+        self.assertEqual(d["os_name"], "CentOS release 6.5 (Final)")
+        self.assertEqual(d["cpu"], 4)
+        self.assertEqual(d["mem_total_mb"], 8001)
+        self.assertEqual(d["disk_used_pct"], 99)
+        self.assertAlmostEqual(d["uptime_days"], 775.2, places=1)
+
+    def test_save_and_read_facts(self) -> None:
+        db = Database(self.db_path)
+        host = db.get_host("127.0.0.1")
+        db.save_facts(int(host["id"]), "ssh", "basic",
+                      {"kernel": "2.6.32"}, {"os_name": "CentOS 6.5", "kernel": "2.6.32"})
+        latest = db.latest_facts("127.0.0.1")
+        self.assertEqual(latest["os_name"], "CentOS 6.5")
+        self.assertEqual(latest["payload"]["kernel"], "2.6.32")
+        db.close()
+
+    def test_host_key_pinning_detects_change(self) -> None:
+        db = Database(self.db_path)
+        host = db.get_host("127.0.0.1")
+        db.remember_host_key(int(host["id"]), "ssh-rsa", "aaaa")
+        self.assertEqual(db.host_key_fingerprint(int(host["id"]))["fingerprint"], "aaaa")
+        db.remember_host_key(int(host["id"]), "ssh-rsa", "bbbb")
+        self.assertEqual(db.host_key_fingerprint(int(host["id"]))["fingerprint"], "bbbb")
+        db.close()
+
+
 if __name__ == "__main__":
     unittest.main()

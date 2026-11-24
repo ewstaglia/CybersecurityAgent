@@ -1,0 +1,7 @@
+# 必须：对话界面
+Flask>=2.2
+
+# 可选：host_facts 模块用它做 SSH 采集（其余模块零依赖）
+# 全局 site-packages 受限时，装到项目内：
+#   python -m pip install -r requirements.txt --target ./.deps
+paramiko>=3.0

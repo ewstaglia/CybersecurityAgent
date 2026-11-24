@@ -99,6 +99,31 @@ CREATE TABLE IF NOT EXISTS credentials (
     updated_at  TEXT NOT NULL,
     updated_by  TEXT DEFAULT 'credential_save'
 );
+
+-- 设备配置快照（登录后采集）
+CREATE TABLE IF NOT EXISTS host_facts (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    host_id       INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    collected_at  TEXT NOT NULL,
+    source        TEXT NOT NULL,
+    profile       TEXT,
+    os_name       TEXT,
+    kernel        TEXT,
+    mem_total_mb  INTEGER,
+    disk_used_pct INTEGER,
+    uptime_days   REAL,
+    payload       TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_facts_host ON host_facts(host_id, id DESC);
+
+-- SSH 主机密钥指纹（TOFU 固定，防中间人）
+CREATE TABLE IF NOT EXISTS host_keys (
+    host_id     INTEGER PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE,
+    key_type    TEXT,
+    fingerprint TEXT NOT NULL,
+    first_seen  TEXT NOT NULL,
+    last_seen   TEXT NOT NULL
+);
 """
 
 
@@ -346,6 +371,53 @@ class Database:
         """{ip: username}，给展示类模块标注"是否有凭证"。"""
         return {r["ip"]: r["username"] for r in self.conn.execute(
             "SELECT h.ip, c.username FROM credentials c JOIN hosts h ON h.id=c.host_id")}
+
+    # ------------------------------------------------------- 配置快照 / 主机密钥
+    def save_facts(self, host_id: int, source: str, profile: str,
+                   facts: Dict[str, Any], derived: Dict[str, Any]) -> int:
+        now = now_iso()
+        cur = self.conn.execute(
+            "INSERT INTO host_facts(host_id, collected_at, source, profile, os_name, kernel, "
+            "mem_total_mb, disk_used_pct, uptime_days, payload) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (host_id, now, source, profile, derived.get("os_name"), derived.get("kernel"),
+             derived.get("mem_total_mb"), derived.get("disk_used_pct"),
+             derived.get("uptime_days"), json.dumps(facts, ensure_ascii=False)))
+        self.conn.execute(
+            "DELETE FROM host_facts WHERE host_id=? AND id NOT IN "
+            "(SELECT id FROM host_facts WHERE host_id=? ORDER BY id DESC LIMIT 10)",
+            (host_id, host_id))
+        self.conn.commit()
+        return int(cur.lastrowid)
+
+    def latest_facts(self, ip: str) -> Optional[Dict[str, Any]]:
+        row = self.conn.execute(
+            "SELECT f.*, h.ip FROM host_facts f JOIN hosts h ON h.id=f.host_id "
+            "WHERE h.ip=? ORDER BY f.id DESC LIMIT 1", (ip,)).fetchone()
+        if not row:
+            return None
+        out = dict(row)
+        try:
+            out["payload"] = json.loads(out["payload"] or "{}")
+        except json.JSONDecodeError:
+            out["payload"] = {}
+        return out
+
+    def host_key_fingerprint(self, host_id: int) -> Optional[Dict[str, Any]]:
+        row = self.conn.execute("SELECT * FROM host_keys WHERE host_id=?", (host_id,)).fetchone()
+        return dict(row) if row else None
+
+    def remember_host_key(self, host_id: int, key_type: str, fingerprint: str) -> None:
+        now = now_iso()
+        row = self.conn.execute("SELECT host_id FROM host_keys WHERE host_id=?", (host_id,)).fetchone()
+        if row:
+            self.conn.execute(
+                "UPDATE host_keys SET key_type=?, fingerprint=?, last_seen=? WHERE host_id=?",
+                (key_type, fingerprint, now, host_id))
+        else:
+            self.conn.execute(
+                "INSERT INTO host_keys(host_id, key_type, fingerprint, first_seen, last_seen) "
+                "VALUES (?,?,?,?,?)", (host_id, key_type, fingerprint, now, now))
+        self.conn.commit()
 
     # ----------------------------------------------------------------- 查询
     def list_hosts(self, servers_only: bool = True, status: str = "up") -> List[sqlite3.Row]:
