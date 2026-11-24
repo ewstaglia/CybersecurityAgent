@@ -191,5 +191,53 @@ class TestAssetQuery(unittest.TestCase):
         self.assertEqual(result.data["count"], 0)
 
 
+class TestAssetTable(unittest.TestCase):
+    def setUp(self) -> None:
+        from secagent.modules.asset_table import AssetTableModule
+        self.tmp = tempfile.mkdtemp()
+        self.db_path = os.path.join(self.tmp, "t.db")
+        db = Database(self.db_path)
+        scan = db.begin_scan("lan_scan", "10.0.0.0/24", {})
+        rows = [
+            ("10.0.0.9", "db01", "数据库/缓存服务器"),
+            ("10.0.0.8", "", "Web 服务器"),
+            ("10.0.0.7", "web01", "Web 服务器"),
+            ("10.0.0.6", "", "数据库/缓存服务器"),
+        ]
+        for ip, name, dtype in rows:
+            db.upsert_host({"ip": ip, "hostname": name, "device_type": dtype,
+                            "is_server": True, "open_ports": "22", "port_count": 1}, scan)
+        db.finish_scan(scan, "success", {"hosts_alive": 4, "servers": 4})
+        db.close()
+        self.mod = AssetTableModule(self.db_path)
+
+    def test_named_first_then_by_type(self) -> None:
+        result = self.mod.run()
+        ips = [r["ip"] for r in result.data["rows"]]
+        # 有主机名的按类型(Web→数据库)在前，无主机名的按类型排在后
+        self.assertEqual(ips, ["10.0.0.7", "10.0.0.9", "10.0.0.8", "10.0.0.6"])
+
+    def test_last_updated_present(self) -> None:
+        result = self.mod.run()
+        self.assertTrue(result.data["last_updated"])
+        self.assertIn("数据更新时间", result.data["header"])
+        self.assertIn("数据更新时间", result.summary)
+
+    def test_markdown_has_headers_and_rows(self) -> None:
+        result = self.mod.run()
+        md = result.data["markdown"]
+        self.assertIn("| IP | 主机名 | 类型 | 开放端口 | 状态 |", md)
+        self.assertEqual(md.count("\n| 10.0.0."), 4)
+
+    def test_servers_only_filter(self) -> None:
+        result = self.mod.run(servers_only=True)
+        self.assertEqual(result.data["count"], 4)
+
+    def test_limit(self) -> None:
+        result = self.mod.run(limit=2)
+        self.assertEqual(result.data["shown"], 2)
+        self.assertEqual(result.data["count"], 4)
+
+
 if __name__ == "__main__":
     unittest.main()

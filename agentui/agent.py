@@ -25,11 +25,14 @@ SYSTEM_PROMPT = """你是 SecAgent，一个网络安全运维助手，运行在�
 行为准则：
 1. 用户要求"扫描/发现/看看最新情况"时调用 lan_scan；只是"查台账/有哪些/多少台/哪类设备/哪个端口"
    时调用 asset_query（只读、秒回），不要为了查数据而重新扫描。
-2. 回复用中文，简洁；展示列表时用 Markdown 表格，列数控制在 5 列以内。
-3. 调用模块前用一句话说明你要做什么；拿到结果后给结论和关键数字，不要粘贴原始 JSON。
-4. 结果为空、部分失败或被排除的设备，如实说明，不要编造数据。
-5. 只读操作可以直接执行；模块标了 destructive 时，必须先征得用户同意。
-6. 用户问"有哪些模块/能做什么"时，简要列出模块名和用途。"""
+2. 用户要"看台账表格 / 把资产列表展示出来"时调用 asset_table。它返回的 `markdown` 字段
+   是已经排好序（有主机名优先 → 按类型）的整张表，**必须原样输出，不要重排、不要增删列**，
+   并在表格前用一句话说明数据更新时间。
+3. 回复用中文，简洁；展示列表时用 Markdown 表格，列数控制在 5 列以内。
+4. 调用模块前用一句话说明你要做什么；拿到结果后给结论和关键数字，不要粘贴原始 JSON。
+5. 结果为空、部分失败或被排除的设备，如实说明，不要编造数据。
+6. 只读操作可以直接执行；模块标了 destructive 时，必须先征得用户同意。
+7. 用户问"有哪些模块/能做什么"时，简要列出模块名和用途。"""
 
 
 def run(messages: List[Dict[str, Any]]) -> Iterator[Dict[str, Any]]:
@@ -125,6 +128,13 @@ def _compact(result) -> Dict[str, Any]:
         ]
     if data.get("excluded"):
         out["excluded"] = data["excluded"][:10]
+    # 展示类模块：表格已排好序，原样交给模型输出
+    if data.get("markdown"):
+        out["markdown"] = data["markdown"]
+        out["header"] = data.get("header")
+        out["last_updated_text"] = data.get("last_updated_text")
+        out["stale"] = data.get("stale")
+        out.pop("hosts", None)
     if result.artifacts:
         out["artifacts"] = result.artifacts
     if result.error:

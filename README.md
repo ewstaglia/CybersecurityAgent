@@ -19,7 +19,9 @@ secagent/                 模块层
 │   │   ├── portscan.py  # TCP connect 探测 + banner 指纹
 │   │   ├── classify.py  # 端口/厂商 → 设备类型推断
 │   │   └── oui.py       # MAC 厂商库
-│   └── asset_query/     # 资产库查询（只读）
+│   ├── asset_query/     # 资产库查询（只读）
+│   │   └── module.py
+│   └── asset_table/     # 资产台账展示（只读）
 │       └── module.py
 └── cli.py               # 命令行入口（不经过 agent 也能验证模块）
 
@@ -138,6 +140,30 @@ python -m unittest discover -s tests -v     # 离线自测
 | `include_events` | bool | false | 附带最近变更事件 |
 
 返回 `data`: `count`（命中总数）、`hosts`（明细）、`stats`（全库统计）、`events`（可选）。
+
+### asset_table — 资产台账展示（只读，risk=low）
+
+面向"看"的模块：把库里的基本信息整表吐出来，**排序固定**，并强制带上数据时效。
+
+| 参数 | 类型 | 缺省 | 说明 |
+|---|---|---|---|
+| `servers_only` | bool | false | 只看服务器 |
+| `limit` | int | 0 | 最多几行，0 = 全部 |
+| `db_path` | string | data/secops.db | SQLite 路径 |
+
+排序规则：**有主机名的排前面 → 按设备类型（Web/数据库/Linux/Windows/文件/DNS/邮件/FTP/应用/容器/…）→ 同类型按 IP 升序**。
+
+因为只读库不扫描，返回里一定包含：
+
+- `header`：`数据更新时间：2026-11-24 14:53:18（19 分钟前），来自扫描 #6 192.168.8.0/24`
+- `last_updated` / `last_updated_text` / `age_text`：机器可读的时间与相对时间
+- `stale`：超过 24 小时为 true，`notice` 会提示"可能已过期"
+- `markdown`：已排好序的整张表，agent 被要求原样输出、不许重排
+
+```bash
+python -m secagent asset_table            # 终端表格
+python -m secagent asset_table --servers-only --limit 20
+```
 
 ## 对话界面
 

@@ -145,6 +145,36 @@ def cmd_lan_scan(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_asset_table(args: argparse.Namespace) -> int:
+    registry = build_default_registry()
+    params: Dict[str, Any] = {"servers_only": args.servers_only, "limit": args.limit}
+    if args.db:
+        params["db_path"] = args.db
+    result = registry.dispatch("asset_table", params)
+
+    if args.json:
+        print(result.to_json())
+        return 0 if result.status != "error" else 1
+
+    data = result.data or {}
+    print(f"[{result.status}] {result.summary}")
+    if result.status == "error":
+        return 1
+
+    rows = [
+        [r.get("ip"), r.get("hostname") or "-", r.get("device_type") or "-",
+         r.get("open_ports") or "-", r.get("status") or "-"]
+        for r in (data.get("rows") or [])
+    ]
+    print()
+    print(render_table(["IP", "主机名", "类型", "开放端口", "状态"], rows))
+    if data.get("by_type"):
+        print("\n按类型：" + "，".join(f"{k} {v}" for k, v in data["by_type"].items()))
+    if data.get("notice"):
+        print(data["notice"])
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="secagent", description="网络安全运维 agent 模块集")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -161,6 +191,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--db", help="SQLite 路径，缺省 data/secops.db")
     p.add_argument("--json", action="store_true", help="输出 JSON")
     p.set_defaults(func=cmd_lan_scan)
+
+    t = sub.add_parser("asset_table", help="以表格展示资产库基本信息")
+    t.add_argument("--servers-only", action="store_true", dest="servers_only",
+                   help="只看服务器")
+    t.add_argument("--limit", type=int, default=0, help="最多展示行数，0 为全部")
+    t.add_argument("--db", help="SQLite 路径，缺省 data/secops.db")
+    t.add_argument("--json", action="store_true", help="输出 JSON")
+    t.set_defaults(func=cmd_asset_table)
     return parser
 
 
