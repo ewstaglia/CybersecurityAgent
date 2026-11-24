@@ -211,6 +211,23 @@ def cmd_credential(args: argparse.Namespace) -> int:
     return 0 if result.status != "error" else 1
 
 
+def cmd_auth_check(args: argparse.Namespace) -> int:
+    registry = build_default_registry()
+    params: Dict[str, Any] = {"ip": args.ip, "check": args.check,
+                              "confirm": args.confirm, "dry_run": args.dry_run}
+    if args.db:
+        params["db_path"] = args.db
+    result = registry.dispatch("host_auth_check", params)
+    print(f"[{result.status}] {result.summary}")
+    if result.data.get("channels"):
+        print("通道：", result.data["channels"])
+    if result.data.get("shares"):
+        print("共享：", "、".join(result.data["shares"]))
+    if result.error:
+        print("原因：", result.error)
+    return 0 if result.status != "error" else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="secagent", description="网络安全运维 agent 模块集")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -247,6 +264,16 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--note")
     c.add_argument("--db", help="SQLite 路径，缺省 data/secops.db")
     c.set_defaults(func=cmd_credential)
+
+    a = sub.add_parser("auth_check", help="用已登记凭证做一次登录校验（SMB）")
+    a.add_argument("--ip", required=True, help="目标设备 IP")
+    a.add_argument("--check", default="auth", choices=["auth", "shares"],
+                   help="auth=只验证密码；shares=验证并列出共享")
+    a.add_argument("--confirm", action="store_true", help="确认执行真实登录（不加则拒绝）")
+    a.add_argument("--dry-run", action="store_true", dest="dry_run",
+                   help="只探测通道，不实际登录")
+    a.add_argument("--db", help="SQLite 路径，缺省 data/secops.db")
+    a.set_defaults(func=cmd_auth_check)
     return parser
 
 

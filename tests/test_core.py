@@ -330,5 +330,52 @@ class TestCredential(unittest.TestCase):
         self.assertEqual(q.run(only_with_credential=False).data["hosts"][0]["credential"], "root")
 
 
+class TestAuthCheck(unittest.TestCase):
+    def setUp(self) -> None:
+        from secagent.modules.auth_check import HostAuthCheckModule
+        from secagent.modules.credential import CredentialModule
+        self.tmp = tempfile.mkdtemp()
+        self.db_path = os.path.join(self.tmp, "a.db")
+        db = Database(self.db_path)
+        scan = db.begin_scan("lan_scan", "10.0.0.0/24", {})
+        db.upsert_host({"ip": "127.0.0.1", "device_type": "Windows 服务器",
+                        "is_server": True, "open_ports": "445", "port_count": 1}, scan)
+        db.finish_scan(scan, "success", {})
+        db.close()
+        CredentialModule(self.db_path).run(ip="127.0.0.1", username="administrator",
+                                           password="x")
+        self.mod = HostAuthCheckModule(self.db_path)
+
+    def test_requires_explicit_confirm(self) -> None:
+        r = self.mod.run(ip="127.0.0.1", confirm=False)
+        self.assertEqual(r.status, "error")
+        self.assertIn("需要用户明确同意", r.error)
+        self.assertIn("未执行", r.summary)
+
+    def test_no_credential_errors(self) -> None:
+        from secagent.modules.auth_check import HostAuthCheckModule
+        db = Database(self.db_path)
+        scan = db.begin_scan("lan_scan", "10.0.0.0/24", {})
+        db.upsert_host({"ip": "127.0.0.2", "device_type": "Linux/Unix 服务器",
+                        "is_server": True, "open_ports": "22", "port_count": 1}, scan)
+        db.finish_scan(scan, "success", {})
+        db.close()
+        r = HostAuthCheckModule(self.db_path).run(ip="127.0.0.2", confirm=True)
+        self.assertEqual(r.status, "error")
+        self.assertIn("还没有登记凭证", r.error)
+
+    def test_dry_run_does_not_authenticate(self) -> None:
+        r = self.mod.run(ip="127.0.0.1", confirm=True, dry_run=True)
+        self.assertEqual(r.status, "success")
+        self.assertFalse(r.data["executed"])
+        self.assertIn("channels", r.data)
+
+    def test_error_code_mapping(self) -> None:
+        from secagent.modules.auth_check.module import CODE_MEANING, _parse_error_code
+        self.assertEqual(_parse_error_code("系统发生 1326 错误。"), 1326)
+        self.assertEqual(CODE_MEANING[1326], "用户名或密码错误")
+        self.assertEqual(CODE_MEANING[1909], "账户已被锁定")
+
+
 if __name__ == "__main__":
     unittest.main()

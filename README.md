@@ -201,6 +201,36 @@ python -m secagent credential --ip 192.168.8.107 --user root --password 'xxx'
 python -m secagent credential --ip 192.168.8.107 --user root --ask   # 交互输入，不进命令历史
 ```
 
+### host_auth_check — 凭证登录校验（risk=high，destructive）
+
+用已登记的凭证对目标做**一次**真实登录校验（SMB），可只读列出共享。
+
+| 参数 | 类型 | 缺省 | 说明 |
+|---|---|---|---|
+| `ip` | string | 必填 | 目标设备，需已登记凭证 |
+| `confirm` | bool | **false** | 必须 true 才执行；否则直接拒绝，不发任何认证请求 |
+| `check` | enum | `auth` | `auth` 只验密码；`shares` 验证并列共享 |
+| `timeout` | int | 15 | 单次尝试超时 |
+| `dry_run` | bool | false | 只探测通道，不登录 |
+
+安全与工程约束：
+
+- **只尝试一次**，不重试、不爆破，避免触发账户锁定
+- 凭证在模块内解密后只用于子进程，**不进返回值、不进模型上下文**
+- 结果区分「密码错」与「网络不通」：`1326 用户名或密码错误` / `1909 账户已锁定` /
+  `5 权限不足` / `53 路径不可达` / `1219 凭据冲突` / 超时=无法判定
+- 每次尝试写 `host_events`（`auth_ok` / `auth_fail`），成功失败都留痕
+- 用 `net use` 建 IPC$ 会话，结束立即 `/delete` 清理
+
+```bash
+python -m secagent auth_check --ip 192.168.8.128 --dry-run      # 只看通道
+python -m secagent auth_check --ip 192.168.8.128 --check shares --confirm
+```
+
+> 实测结论：本机环境对远端 445 的 SMB 报文会被重置（对照组 192.168.8.103/.58 同样被 RST，
+> 而回环 SMB 正常），因此在本机无法完成远端凭证校验。模块把这归为"超时/无法判定"，
+> 不会误报成密码错误。
+
 ## 对话界面
 
 | 路由 | 说明 |
