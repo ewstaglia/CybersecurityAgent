@@ -77,7 +77,7 @@
   .composer{
     display:flex; gap:8px; align-items:flex-end;
     background:var(--panel-2); border:1px solid var(--line);
-    border-radius:16px; padding:8px 8px 8px 16px;
+    border-radius:16px; padding:6px 8px 6px 16px;
     transition:border-color .18s, box-shadow .18s, background .18s;
   }
   .composer:focus-within{
@@ -86,8 +86,8 @@
   }
   .composer textarea{
     flex:1; resize:none; border:0; background:transparent; color:var(--text);
-    padding:9px 2px; min-height:30px; max-height:180px; line-height:1.55;
-    font:inherit; outline:none;
+    padding:6px 2px; min-height:21px; max-height:180px; line-height:1.45;
+    font:inherit; outline:none; overflow-y:auto;
   }
   .composer textarea::placeholder{color:#6b7888}
   .send{
@@ -130,10 +130,20 @@
   /* ---------- 模块面板 ---------- */
   dialog.mod-dialog{
     width:min(720px,94vw); max-height:86vh; padding:20px 22px;
-    display:flex; flex-direction:column;
+  }
+  /* 只在打开时用 flex 布局：直接给 dialog 设 display 会覆盖关闭态的 display:none */
+  dialog.mod-dialog[open]{
+    display:flex; flex-direction:column; overflow:hidden;
   }
   .dlg-title{display:flex; align-items:baseline; gap:10px}
   .dlg-title .count{color:var(--muted); font-size:12px; margin-left:auto}
+  .x{
+    align-self:flex-start; margin:-4px -6px 0 6px; width:28px; height:28px;
+    display:flex; align-items:center; justify-content:center;
+    background:none; border:1px solid transparent; border-radius:8px;
+    color:var(--muted); font-size:17px; line-height:1; cursor:pointer;
+  }
+  .x:hover{color:var(--text); background:var(--panel-2); border-color:var(--line)}
   .mod-search{position:relative; margin:12px 0 12px}
   .mod-search input{padding-left:34px}
   .mod-search::before{
@@ -148,7 +158,7 @@
   }
   .cat:hover{color:var(--text); border-color:#3a4552}
   .cat.active{background:rgba(78,161,255,.14); border-color:#3f6b9a; color:var(--text)}
-  .mods{flex:1; overflow-y:auto; margin:0 -6px; padding:0 6px; min-height:120px}
+  .mods{flex:1 1 auto; min-height:0; overflow-y:auto; margin:0 -6px; padding:0 6px}
   .mod{
     border:1px solid var(--line); border-radius:12px; padding:13px 14px;
     margin-bottom:10px; background:var(--panel-2);
@@ -228,6 +238,7 @@
   <div class="dlg-title">
     <h3>模块与指令</h3>
     <span class="count" id="modCount"></span>
+    <button class="x" id="modX" title="关闭">×</button>
   </div>
   <div class="mod-search">
     <input id="modQuery" type="search" placeholder="搜索：设备、端口、密码、配置…" autocomplete="off">
@@ -343,7 +354,7 @@ async function send(text){
   busy = true; sendBtn.disabled = true;
   addUser(text);
   history.push({ role: 'user', content: text });
-  inputEl.value = ''; inputEl.style.height = '30px';
+  inputEl.value = ''; autoGrow();
 
   const turn = addTurn();
   let answer = '';
@@ -473,6 +484,13 @@ function openModules(){
 
 $('btnModules').onclick = openModules;
 $('modClose').onclick = () => $('modDlg').close();
+$('modX').onclick = () => $('modDlg').close();
+$('modDlg').addEventListener('click', e => {
+  const dlg = $('modDlg'), r = dlg.getBoundingClientRect();
+  const outside = e.clientX < r.left || e.clientX > r.right ||
+                  e.clientY < r.top || e.clientY > r.bottom;
+  if (outside) dlg.close();
+});
 $('modQuery').addEventListener('input', e => { modQuery = e.target.value; renderMods(); });
 document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openModules(); }
@@ -509,14 +527,18 @@ $('btnReset').onclick = () => {
   history = [];
   thread.innerHTML = '<div class="empty" id="empty">用自然语言下达运维指令</div>';
 };
+function autoGrow(){
+  inputEl.style.height = 'auto';
+  const h = Math.min(180, inputEl.scrollHeight);
+  inputEl.style.height = h + 'px';
+}
+
 sendBtn.onclick = () => send(inputEl.value);
 inputEl.addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(inputEl.value); }
 });
-inputEl.addEventListener('input', () => {
-  inputEl.style.height = 'auto';
-  inputEl.style.height = Math.min(180, Math.max(30, inputEl.scrollHeight)) + 'px';
-});
+inputEl.addEventListener('input', autoGrow);
+autoGrow();
 </script>
 </body>
 </html>
