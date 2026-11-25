@@ -124,6 +124,20 @@ CREATE TABLE IF NOT EXISTS host_keys (
     first_seen  TEXT NOT NULL,
     last_seen   TEXT NOT NULL
 );
+
+-- 配置基线检查结果（只读检查的结论）
+CREATE TABLE IF NOT EXISTS baseline_runs (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    host_id      INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    collected_at TEXT NOT NULL,
+    os_name      TEXT,
+    critical     INTEGER DEFAULT 0,
+    high         INTEGER DEFAULT 0,
+    medium       INTEGER DEFAULT 0,
+    low          INTEGER DEFAULT 0,
+    findings     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_baseline_host ON baseline_runs(host_id, id DESC);
 """
 
 
@@ -418,6 +432,36 @@ class Database:
                 "INSERT INTO host_keys(host_id, key_type, fingerprint, first_seen, last_seen) "
                 "VALUES (?,?,?,?,?)", (host_id, key_type, fingerprint, now, now))
         self.conn.commit()
+
+    # ------------------------------------------------------------ 基线检查
+    def save_baseline(self, host_id: int, os_name: str,
+                      findings: List[Dict[str, Any]], counts: Dict[str, int]) -> int:
+        now = now_iso()
+        cur = self.conn.execute(
+            "INSERT INTO baseline_runs(host_id, collected_at, os_name, critical, high, "
+            "medium, low, findings) VALUES (?,?,?,?,?,?,?,?)",
+            (host_id, now, os_name, counts.get("critical", 0), counts.get("high", 0),
+             counts.get("medium", 0), counts.get("low", 0),
+             json.dumps(findings, ensure_ascii=False)))
+        self.conn.execute(
+            "DELETE FROM baseline_runs WHERE host_id=? AND id NOT IN "
+            "(SELECT id FROM baseline_runs WHERE host_id=? ORDER BY id DESC LIMIT 10)",
+            (host_id, host_id))
+        self.conn.commit()
+        return int(cur.lastrowid)
+
+    def latest_baseline(self, ip: str) -> Optional[Dict[str, Any]]:
+        row = self.conn.execute(
+            "SELECT b.*, h.ip FROM baseline_runs b JOIN hosts h ON h.id=b.host_id "
+            "WHERE h.ip=? ORDER BY b.id DESC LIMIT 1", (ip,)).fetchone()
+        if not row:
+            return None
+        out = dict(row)
+        try:
+            out["findings"] = json.loads(out["findings"] or "[]")
+        except json.JSONDecodeError:
+            out["findings"] = []
+        return out
 
     # ----------------------------------------------------------------- 查询
     def list_hosts(self, servers_only: bool = True, status: str = "up") -> List[sqlite3.Row]:

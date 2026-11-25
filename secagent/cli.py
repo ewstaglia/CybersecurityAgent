@@ -289,6 +289,26 @@ def cmd_view(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_baseline(args: argparse.Namespace) -> int:
+    from secagent.modules.baseline.module import SEVERITY_TEXT
+    registry = build_default_registry()
+    params: Dict[str, Any] = {"ip": args.ip, "confirm": args.confirm, "dry_run": args.dry_run}
+    if args.db:
+        params["db_path"] = args.db
+    result = registry.dispatch("config_baseline", params)
+    print(f"[{result.status}] {result.summary}")
+    if result.error:
+        print("原因：", result.error)
+        return 1
+    mark = {"fail": "✗", "warn": "!", "pass": "✓", "info": "·"}
+    for f in (result.data or {}).get("findings") or []:
+        print(f"  {mark.get(f['status'], '·')} [{SEVERITY_TEXT.get(f['severity'], f['severity'])}] "
+              f"{f['title']} — {f['evidence']}")
+        if f["status"] in ("fail", "warn"):
+            print(f"      建议：{f['advice']}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="secagent", description="网络安全运维 agent 模块集")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -360,6 +380,13 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--ip", required=True, help="目标设备 IP")
     v.add_argument("--db", help="SQLite 路径，缺省 data/secops.db")
     v.set_defaults(func=cmd_view)
+
+    b = sub.add_parser("baseline", help="配置基线检查（SSH，只读）")
+    b.add_argument("--ip", required=True, help="目标设备 IP")
+    b.add_argument("--confirm", action="store_true", help="确认执行真实登录")
+    b.add_argument("--dry-run", action="store_true", dest="dry_run", help="只检查凭证与端口")
+    b.add_argument("--db", help="SQLite 路径，缺省 data/secops.db")
+    b.set_defaults(func=cmd_baseline)
     return parser
 
 

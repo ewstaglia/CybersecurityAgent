@@ -34,6 +34,8 @@ secagent/                 模块层
 │   │   └── module.py
 │   └── facts_view/      # 读取库里已存的详情快照（只读）
 │       └── module.py
+│   └── baseline/        # 配置基线检查（SSH，只读）
+│       └── module.py
 └── cli.py               # 命令行入口（不经过 agent 也能验证模块）
 
 agentui/                  对话界面
@@ -322,6 +324,31 @@ python -m secagent refresh --confirm --profile full   # 执行
 ```bash
 python -m secagent view --ip 192.168.8.35
 ```
+
+### config_baseline — 配置基线检查（risk=high，destructive）
+
+登录后执行**只读**检查，给出确定的配置问题（不是 CVE 漏洞验证）：
+
+| 检查项 | 判据 | 级别 |
+|---|---|---|
+| root 直接登录 SSH | `PermitRootLogin yes/prohibit-password` | 高 |
+| 空密码账号 | `/etc/shadow` 第二字段为空 | 严重 |
+| 多个 UID=0 账号 | 除 root 外还有 UID=0 | 严重 |
+| 免密 sudo | sudoers 含 `NOPASSWD` | 高 |
+| 防火墙未启用 | iptables 规则 ≤5 且 firewalld/ufw 未启用 | 高 |
+| 数据库端口对外 | 1521/3306/5432/6379/9200/27017 监听 0.0.0.0 | 高 |
+| 系统 EOL | CentOS ≤7 等已停止维护版本 | 高 |
+| SELinux | 非 enforcing | 中 |
+| 密码策略 | PASS_MAX_DAYS>90 或 PASS_MIN_LEN<8 | 中 |
+| 内核补丁时效 | 内核包安装超过 365 天 | 中 |
+| SUID 文件 | 清单与总数（超时会标注，不报 0） | 提示 |
+
+```bash
+python -m secagent baseline --ip 192.168.8.35 --confirm
+```
+
+结果写 `baseline_runs` 表（保留最近 10 次），并记 `host_events`。
+**边界**：这里不做版本号 → CVE 匹配，也不发 PoC；"OpenSSH 5.3" 只是线索，不是漏洞结论。
 
 ## 对话界面
 

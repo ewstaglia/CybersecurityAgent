@@ -8,6 +8,7 @@ from ..core.registry import ModuleRegistry
 from .asset_query import AssetQueryModule
 from .asset_table import AssetTableModule
 from .auth_check import HostAuthCheckModule
+from .baseline import ConfigBaselineModule
 from .credential import CredentialModule
 from .facts_refresh import FactsRefreshModule
 from .facts_view import FactsViewModule
@@ -25,9 +26,11 @@ def build_registry(db_path: Optional[str] = None) -> ModuleRegistry:
     registry.register(HostFactsModule(db_path).spec())
     registry.register(FactsRefreshModule(db_path).spec())
     registry.register(FactsViewModule(db_path).spec())
+    registry.register(ConfigBaselineModule(db_path).spec())
     return registry
 
 
 __all__ = ["build_registry", "LanScanModule", "AssetQueryModule",
            "AssetTableModule", "CredentialModule", "HostAuthCheckModule",
-           "HostFactsModule", "FactsRefreshModule", "FactsViewModule"]
+           "HostFactsModule", "FactsRefreshModule", "FactsViewModule",
+           "ConfigBaselineModule"]

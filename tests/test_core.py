@@ -559,5 +559,97 @@ class TestFactsView(unittest.TestCase):
         self.assertEqual(r.status, "error")
 
 
+class TestBaseline(unittest.TestCase):
+    def _sections(self, **over):
+        base = {
+            "ssh": "PermitRootLogin yes\nPasswordAuthentication yes\nPermitEmptyPasswords no",
+            "empty_pw": "", "uid0": "root", "sudo": "", "suid": "/usr/bin/passwd\n/usr/bin/sudo",
+            "fw": "rules=0\ninactive\n", "selinux": "Permissive",
+            "pwp": "PASS_MAX_DAYS 99999\nPASS_MIN_LEN 5",
+            "kernel": "kernel-2.6.32-754.el6.x86_64  Thu 22 Nov 2018 10:00:00 AM CST",
+            "os": "CentOS release 6.5 (Final)",
+            "listen": "tcp 0 0 0.0.0.0:1521 0.0.0.0:* LISTEN",
+        }
+        base.update(over)
+        return base
+
+    def test_findings_for_bad_host(self) -> None:
+        from secagent.modules.baseline.module import evaluate, summarize
+        findings = evaluate(self._sections())
+        fm = {f["id"]: f for f in findings}
+        self.assertEqual(fm["ssh_root_login"]["status"], "fail")
+        self.assertEqual(fm["ssh_root_login"]["severity"], "high")
+        self.assertEqual(fm["firewall_disabled"]["status"], "fail")
+        self.assertEqual(fm["db_exposed"]["status"], "fail")
+        self.assertEqual(fm["os_eol"]["status"], "fail")
+        self.assertEqual(fm["password_policy"]["status"], "fail")
+        self.assertEqual(fm["kernel_outdated"]["status"], "fail")
+        stats = summarize(findings)
+        self.assertGreaterEqual(stats["counts"]["high"], 3)
+
+    def test_empty_password_is_critical(self) -> None:
+        from secagent.modules.baseline.module import evaluate
+        fm = {f["id"]: f for f in evaluate(self._sections(empty_pw="oracle\nnobody"))}
+        self.assertEqual(fm["empty_password_accounts"]["status"], "fail")
+        self.assertEqual(fm["empty_password_accounts"]["severity"], "critical")
+
+    def test_multiple_uid0_is_critical(self) -> None:
+        from secagent.modules.baseline.module import evaluate
+        fm = {f["id"]: f for f in evaluate(self._sections(uid0="root\ntoor"))}
+        self.assertEqual(fm["uid0_accounts"]["status"], "fail")
+        self.assertEqual(fm["uid0_accounts"]["severity"], "critical")
+
+    def test_good_host_passes(self) -> None:
+        from secagent.modules.baseline.module import evaluate
+        good = self._sections(
+            ssh="PermitRootLogin no\nPasswordAuthentication no",
+            uid0="root", fw="rules=42\nactive\n",
+            selinux="Enforcing", pwp="PASS_MAX_DAYS 90\nPASS_MIN_LEN 12",
+            kernel="kernel-5.14.0 x86_64  Mon 01 Sep 2025 10:00:00 AM CST",
+            os="Rocky Linux release 9.3 (Blue Onyx)", listen="")
+        fm = {f["id"]: f for f in evaluate(good)}
+        self.assertEqual(fm["ssh_root_login"]["status"], "pass")
+        self.assertEqual(fm["firewall_disabled"]["status"], "pass")
+        self.assertEqual(fm["os_eol"]["status"], "pass")
+
+    def test_requires_confirm_and_credential(self) -> None:
+        from secagent.modules.baseline import ConfigBaselineModule
+        tmp = tempfile.mkdtemp()
+        path = os.path.join(tmp, "b.db")
+        db = Database(path)
+        scan = db.begin_scan("lan_scan", "10.0.0.0/24", {})
+        db.upsert_host({"ip": "127.0.0.1", "device_type": "Linux/Unix 服务器",
+                        "is_server": True, "open_ports": "22", "port_count": 1}, scan)
+        db.finish_scan(scan, "success", {})
+        db.close()
+        mod = ConfigBaselineModule(path)
+        r1 = mod.run(ip="127.0.0.1", confirm=True)
+        self.assertEqual(r1.status, "error")
+        self.assertIn("还没有登记凭证", r1.error)
+        from secagent.modules.credential import CredentialModule
+        CredentialModule(path).run(ip="127.0.0.1", username="root", password="x")
+        r2 = mod.run(ip="127.0.0.1", confirm=False)
+        self.assertEqual(r2.status, "error")
+        self.assertIn("需要用户明确同意", r2.error)
+        r3 = mod.run(ip="127.0.0.1", confirm=True, dry_run=True)
+        self.assertEqual(r3.status, "success")
+        self.assertFalse(r3.data["executed"])
+
+    def test_save_and_read_run(self) -> None:
+        from secagent.modules.baseline.module import evaluate, summarize
+        db = Database(os.path.join(tempfile.mkdtemp(), "s.db"))
+        scan = db.begin_scan("lan_scan", "10.0.0.0/24", {})
+        hid, _, _ = db.upsert_host({"ip": "10.0.0.5", "device_type": "Linux/Unix 服务器",
+                                    "is_server": True, "open_ports": "22", "port_count": 1}, scan)
+        db.finish_scan(scan, "success", {})
+        findings = evaluate(TestBaseline()._sections())
+        stats = summarize(findings)
+        db.save_baseline(hid, "CentOS 6.5", findings, stats["counts"])
+        latest = db.latest_baseline("10.0.0.5")
+        self.assertEqual(latest["critical"], stats["counts"]["critical"])
+        self.assertTrue(any(f["id"] == "ssh_root_login" for f in latest["findings"]))
+        db.close()
+
+
 if __name__ == "__main__":
     unittest.main()
