@@ -69,6 +69,7 @@ class FactsViewModule:
             tags=["facts", "report", "readonly"],
             keywords=["详细信息","详情","配置信息","上次采集","快照","设备详情"],
             examples=["看看 192.168.8.35 的详细信息", "这台设备上次采集到的配置是什么"],
+            category="配置详情",
         )
 
     def spec(self) -> ModuleSpec:

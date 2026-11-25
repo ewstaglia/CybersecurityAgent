@@ -60,7 +60,7 @@ def modules():
         "specs": [{"name": s.name, "title": s.title, "risk": s.risk,
                    "destructive": s.destructive, "description": s.description,
                    "keywords": s.keywords, "examples": s.examples,
-                   "tags": s.tags}
+                   "category": s.category, "tags": s.tags}
                   for s in registry.specs()],
     })
 

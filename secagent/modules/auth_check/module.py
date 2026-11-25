@@ -127,6 +127,7 @@ class HostAuthCheckModule:
             keywords=["登录","验证密码","能不能登录","试一下密码","登录校验"],
             examples=["验证一下 192.168.8.128 的凭证能不能登录",
                       "用登记的凭证登进去看看"],
+            category="凭证与登录",
         )
 
     def spec(self) -> ModuleSpec:

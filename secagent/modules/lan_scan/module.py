@@ -112,6 +112,7 @@ class LanScanModule:
             tags=["asset", "discovery", "network"],
             keywords=["扫描", "扫一下", "探活", "发现主机", "资产发现", "重新扫描", "最新状态"],
             examples=["扫描一下局域网", "重新扫描 192.168.8.0/24", "看看有没有新上线的机器"],
+            category="资产发现",
         )
 
     def spec(self) -> ModuleSpec:

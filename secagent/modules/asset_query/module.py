@@ -65,6 +65,7 @@ class AssetQueryModule:
             tags=["asset", "query", "readonly"],
             keywords=["查", "筛选", "有多少台", "哪些主机", "某类设备", "某个端口", "关键字"],
             examples=["台账里有多少台 Web 服务器", "哪几台开了 3389 端口", "找出所有数据库服务器"],
+            category="资产查询",
         )
 
     def spec(self) -> ModuleSpec:

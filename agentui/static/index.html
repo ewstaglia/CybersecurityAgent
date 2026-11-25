@@ -10,6 +10,14 @@
     --text:#e6edf3; --muted:#8b98a8; --accent:#4ea1ff; --ok:#37d67a; --err:#ff5d5d;
   }
   *{box-sizing:border-box}
+  /* 统一滚动条 */
+  *{scrollbar-width:thin; scrollbar-color:#2c3846 transparent}
+  *::-webkit-scrollbar{width:10px; height:10px}
+  *::-webkit-scrollbar-track{background:transparent}
+  *::-webkit-scrollbar-thumb{
+    background:#2c3846; border-radius:8px; border:2px solid transparent; background-clip:padding-box;
+  }
+  *::-webkit-scrollbar-thumb:hover{background:#3d4d60; background-clip:padding-box}
   html,body{height:100%}
   body{
     margin:0; background:var(--bg); color:var(--text);
@@ -27,6 +35,7 @@
   .icon{
     background:none; border:1px solid transparent; color:var(--muted);
     border-radius:8px; padding:6px 10px; cursor:pointer; font:inherit; line-height:1;
+    transition:color .15s, background .15s;
   }
   .icon:hover{color:var(--text); background:var(--panel-2)}
   main{flex:1; overflow-y:auto; padding:26px 0 10px}
@@ -49,7 +58,7 @@
   .bubble th{background:var(--panel-2);color:#b9c6d4;font-weight:600}
   .bubble tr:nth-child(even) td{background:#131920}
   .bubble h3,.bubble h4,.bubble h5{margin:12px 0 6px;font-size:15px}
-  /* 工具调用：一行极小提示，不占用对话空间 */
+  /* 工具调用：一行极小提示 */
   .act{
     font-size:12px; color:var(--muted); margin:0 0 10px;
     display:flex; align-items:center; gap:7px;
@@ -58,47 +67,42 @@
   .act.done .dot{animation:none;background:var(--ok)}
   .act.fail .dot{animation:none;background:var(--err)}
   @keyframes blink{50%{opacity:.25}}
-  footer{border-top:1px solid var(--line); background:var(--panel); padding:14px 0 18px}
-  .composer{display:flex; gap:10px; align-items:flex-end}
-  textarea{
-    flex:1; resize:none; min-height:44px; max-height:180px; padding:11px 14px;
-    background:var(--panel-2); color:var(--text); border:1px solid var(--line);
-    border-radius:12px; font:inherit; outline:none; line-height:1.5;
+
+  /* ---------- 输入区 ---------- */
+  footer{
+    border-top:1px solid var(--line);
+    background:linear-gradient(180deg, rgba(21,26,33,.2), var(--panel) 45%);
+    padding:16px 0 20px;
   }
-  textarea:focus{border-color:#3a5570}
+  .composer{
+    display:flex; gap:8px; align-items:flex-end;
+    background:var(--panel-2); border:1px solid var(--line);
+    border-radius:16px; padding:8px 8px 8px 16px;
+    transition:border-color .18s, box-shadow .18s, background .18s;
+  }
+  .composer:focus-within{
+    border-color:#3f6b9a; background:#1d2530;
+    box-shadow:0 0 0 3px rgba(78,161,255,.10);
+  }
+  .composer textarea{
+    flex:1; resize:none; border:0; background:transparent; color:var(--text);
+    padding:9px 2px; min-height:30px; max-height:180px; line-height:1.55;
+    font:inherit; outline:none;
+  }
+  .composer textarea::placeholder{color:#6b7888}
   .send{
-    height:44px; padding:0 20px; border-radius:12px; border:1px solid var(--accent);
-    background:var(--accent); color:#06121f; font-weight:600; cursor:pointer; font:inherit;
+    height:38px; min-width:66px; padding:0 16px; border-radius:11px;
+    border:1px solid var(--accent); background:var(--accent); color:#06121f;
+    font:inherit; font-weight:600; cursor:pointer;
+    display:flex; align-items:center; justify-content:center; gap:6px;
+    transition:background .15s, opacity .15s, transform .05s;
   }
-  .send:hover{background:#6cb2ff; border-color:#6cb2ff}
-  .send:disabled{opacity:.4; cursor:not-allowed}
+  .send:hover{background:#6cb2ff}
+  .send:active{transform:translateY(1px)}
+  .send:disabled{opacity:.35; cursor:not-allowed}
+
   .empty{color:var(--muted); text-align:center; margin:80px 0}
-  /* 模块关键字面板 */
-  .mods{max-height:56vh; overflow-y:auto; margin:4px -4px 0; padding:0 4px}
-  .mod{
-    border:1px solid var(--line); border-radius:10px; padding:12px 13px;
-    margin-bottom:10px; background:var(--panel-2);
-  }
-  .mod-h{display:flex; align-items:center; gap:8px; margin-bottom:4px}
-  .mod-name{font-weight:600}
-  .mod-tag{
-    margin-left:auto; font-size:11.5px; color:var(--muted);
-    border:1px solid var(--line); border-radius:999px; padding:1px 8px;
-  }
-  .mod-d{color:var(--muted); font-size:12.5px; line-height:1.55; margin-bottom:9px}
-  .kws{display:flex; flex-wrap:wrap; gap:6px}
-  .kw{
-    font:inherit; font-size:12.5px; padding:3px 10px; border-radius:999px;
-    border:1px solid var(--line); background:transparent; color:#b9c6d4; cursor:pointer;
-  }
-  .kw:hover{border-color:var(--accent); color:var(--text)}
-  .ex{
-    font:inherit; font-size:12.5px; padding:4px 10px; border-radius:8px;
-    border:1px dashed var(--line); background:transparent; color:var(--muted);
-    cursor:pointer; text-align:left;
-  }
-  .ex:hover{color:var(--text); border-color:var(--accent)}
-  /* 设置 */
+  /* ---------- 弹窗通用 ---------- */
   dialog{
     background:var(--panel); color:var(--text); border:1px solid var(--line);
     border-radius:14px; padding:22px; width:min(480px,92vw);
@@ -110,23 +114,81 @@
   input{
     width:100%; padding:9px 11px; background:var(--panel-2); color:var(--text);
     border:1px solid var(--line); border-radius:8px; font:inherit; outline:none;
+    transition:border-color .15s, box-shadow .15s;
   }
-  input:focus{border-color:#3a5570}
+  input:focus{border-color:#3f6b9a; box-shadow:0 0 0 3px rgba(78,161,255,.10)}
   .row{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}
   .row button{
     font:inherit; padding:7px 16px; border-radius:8px; cursor:pointer;
     background:var(--panel-2); color:var(--text); border:1px solid var(--line);
   }
+  .row button:hover{border-color:#3a4552}
   .row button.primary{background:var(--accent); border-color:var(--accent); color:#06121f; font-weight:600}
   .row button.link{margin-right:auto; background:none; border-color:transparent; color:var(--muted)}
   .row button.link:hover{color:var(--text)}
+
+  /* ---------- 模块面板 ---------- */
+  dialog.mod-dialog{
+    width:min(720px,94vw); max-height:86vh; padding:20px 22px;
+    display:flex; flex-direction:column;
+  }
+  .dlg-title{display:flex; align-items:baseline; gap:10px}
+  .dlg-title .count{color:var(--muted); font-size:12px; margin-left:auto}
+  .mod-search{position:relative; margin:12px 0 12px}
+  .mod-search input{padding-left:34px}
+  .mod-search::before{
+    content:"⌕"; position:absolute; left:12px; top:50%; transform:translateY(-50%);
+    font-size:16px; color:var(--muted); pointer-events:none;
+  }
+  .cats{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px}
+  .cat{
+    font:inherit; font-size:12.5px; padding:5px 13px; border-radius:999px;
+    border:1px solid var(--line); background:transparent; color:var(--muted);
+    cursor:pointer; transition:background .15s, color .15s, border-color .15s;
+  }
+  .cat:hover{color:var(--text); border-color:#3a4552}
+  .cat.active{background:rgba(78,161,255,.14); border-color:#3f6b9a; color:var(--text)}
+  .mods{flex:1; overflow-y:auto; margin:0 -6px; padding:0 6px; min-height:120px}
+  .mod{
+    border:1px solid var(--line); border-radius:12px; padding:13px 14px;
+    margin-bottom:10px; background:var(--panel-2);
+  }
+  .mod-h{display:flex; align-items:center; gap:8px; margin-bottom:6px}
+  .mod-name{font-weight:600}
+  .mod-cat{
+    font-size:11px; color:#8fb6dd; background:rgba(78,161,255,.10);
+    border:1px solid rgba(78,161,255,.22); border-radius:6px; padding:1px 7px;
+  }
+  .mod-tag{
+    margin-left:auto; font-size:11.5px; color:var(--muted);
+    border:1px solid var(--line); border-radius:999px; padding:1px 8px;
+  }
+  .mod-d{
+    color:var(--muted); font-size:12.5px; line-height:1.55; margin-bottom:10px;
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+  }
+  .kws{display:flex; flex-wrap:wrap; gap:6px}
+  .kw{
+    font:inherit; font-size:12.5px; padding:3px 11px; border-radius:999px;
+    border:1px solid var(--line); background:transparent; color:#b9c6d4; cursor:pointer;
+    transition:border-color .15s, color .15s, background .15s;
+  }
+  .kw:hover{border-color:var(--accent); color:var(--text); background:rgba(78,161,255,.08)}
+  .ex{
+    font:inherit; font-size:12.5px; padding:4px 11px; border-radius:9px;
+    border:1px dashed var(--line); background:transparent; color:var(--muted);
+    cursor:pointer; text-align:left;
+    transition:border-color .15s, color .15s;
+  }
+  .ex:hover{color:var(--text); border-color:var(--accent)}
+  .no-match{color:var(--muted); text-align:center; padding:26px 0; font-size:13px}
 </style>
 </head>
 <body>
 <header>
   <div class="brand"><i></i>SecAgent</div>
   <div class="spacer"></div>
-  <button class="icon" id="btnModules" title="模块关键字">模块</button>
+  <button class="icon" id="btnModules" title="模块与指令（Ctrl+K）">模块</button>
   <button class="icon" id="btnReset" title="新会话">＋</button>
   <button class="icon" id="btnSettings" title="设置">⚙</button>
 </header>
@@ -141,7 +203,7 @@
   <div class="wrap">
     <div class="composer">
       <textarea id="input" rows="1" placeholder="说明你的需求，Enter 发送，Shift+Enter 换行"></textarea>
-      <button class="send" id="send">发送</button>
+      <button class="send" id="send" title="发送">发送</button>
     </div>
   </div>
 </footer>
@@ -162,9 +224,15 @@
   </div>
 </dialog>
 
-<dialog id="modDlg">
-  <h3>模块与关键字</h3>
-  <p class="sub">点关键词会填入输入框，可继续补充细节；也可直接描述你的目标。</p>
+<dialog id="modDlg" class="mod-dialog">
+  <div class="dlg-title">
+    <h3>模块与指令</h3>
+    <span class="count" id="modCount"></span>
+  </div>
+  <div class="mod-search">
+    <input id="modQuery" type="search" placeholder="搜索：设备、端口、密码、配置…" autocomplete="off">
+  </div>
+  <div class="cats" id="modCats"></div>
   <div class="mods" id="modList"></div>
   <div class="row">
     <button id="modClose">关闭</button>
@@ -275,7 +343,7 @@ async function send(text){
   busy = true; sendBtn.disabled = true;
   addUser(text);
   history.push({ role: 'user', content: text });
-  inputEl.value = ''; inputEl.style.height = '44px';
+  inputEl.value = ''; inputEl.style.height = '30px';
 
   const turn = addTurn();
   let answer = '';
@@ -324,7 +392,9 @@ async function send(text){
   }
 }
 
-/* ---------- 模块关键字面板 ---------- */
+/* ---------- 模块面板：分类 + 搜索 ---------- */
+let MODS = [], modCat = '全部', modQuery = '';
+
 function fillInput(text){
   const cur = inputEl.value.trim();
   inputEl.value = cur ? cur + ' ' + text : text;
@@ -340,29 +410,73 @@ function makeChip(text, cls){
   return b;
 }
 
-$('btnModules').onclick = async () => {
+function renderCats(){
+  const cats = ['全部'];
+  MODS.forEach(m => { if (m.category && !cats.includes(m.category)) cats.push(m.category); });
+  const box = $('modCats'); box.innerHTML = '';
+  cats.forEach(c => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cat' + (c === modCat ? ' active' : '');
+    b.textContent = c;
+    b.onclick = () => { modCat = c; renderCats(); renderMods(); };
+    box.appendChild(b);
+  });
+}
+
+function matchMod(m, q){
+  if (!q) return true;
+  const hay = [m.title, m.name, m.description, m.category,
+               ...(m.keywords || []), ...(m.examples || [])].join(' ').toLowerCase();
+  return hay.includes(q);
+}
+
+function renderMods(){
+  const q = modQuery.trim().toLowerCase();
+  const list = MODS.filter(m => (modCat === '全部' || m.category === modCat) && matchMod(m, q));
+  const cmdCount = MODS.reduce((n, m) => n + (m.keywords || []).length + (m.examples || []).length, 0);
+  $('modCount').textContent = `${MODS.length} 个模块 · ${cmdCount} 条指令`;
+
   const box = $('modList');
-  box.innerHTML = '<p class="sub" style="margin:10px 0">加载中…</p>';
-  $('modDlg').showModal();
-  try {
-    const data = await (await fetch('/api/modules')).json();
-    box.innerHTML = '';
-    (data.specs || []).forEach(s => {
-      const el = document.createElement('div');
-      el.className = 'mod';
-      el.innerHTML = '<div class="mod-h"><span class="mod-name">' + esc(s.title) +
-        '</span><span class="mod-tag">' + (s.destructive ? '破坏性' : '只读') + '</span></div>' +
-        '<div class="mod-d">' + esc(s.description) + '</div><div class="kws"></div>';
-      const kws = el.querySelector('.kws');
-      (s.keywords || []).forEach(k => kws.appendChild(makeChip(k, 'kw')));
-      (s.examples || []).forEach(x => kws.appendChild(makeChip(x, 'ex')));
-      box.appendChild(el);
-    });
-  } catch (e) {
-    box.textContent = '加载失败：' + e.message;
+  box.innerHTML = '';
+  if (!list.length) {
+    box.innerHTML = '<div class="no-match">没有匹配的指令，换个关键词试试</div>';
+    return;
   }
-};
+  list.forEach(m => {
+    const el = document.createElement('div');
+    el.className = 'mod';
+    el.innerHTML =
+      '<div class="mod-h">' +
+        '<span class="mod-cat">' + esc(m.category || '其他') + '</span>' +
+        '<span class="mod-name">' + esc(m.title) + '</span>' +
+        '<span class="mod-tag">' + (m.destructive ? '需确认' : '只读') + '</span>' +
+      '</div>' +
+      '<div class="mod-d">' + esc(m.description) + '</div><div class="kws"></div>';
+    const kws = el.querySelector('.kws');
+    (m.keywords || []).forEach(k => kws.appendChild(makeChip(k, 'kw')));
+    (m.examples || []).forEach(x => kws.appendChild(makeChip(x, 'ex')));
+    box.appendChild(el);
+  });
+}
+
+function openModules(){
+  $('modQuery').value = ''; modQuery = ''; modCat = '全部';
+  $('modList').innerHTML = '<div class="no-match">加载中…</div>';
+  $('modCats').innerHTML = '';
+  $('modDlg').showModal();
+  fetch('/api/modules').then(r => r.json()).then(d => {
+    MODS = d.specs || [];
+    renderCats(); renderMods(); $('modQuery').focus();
+  }).catch(e => { $('modList').innerHTML = '<div class="no-match">加载失败：' + esc(e.message) + '</div>'; });
+}
+
+$('btnModules').onclick = openModules;
 $('modClose').onclick = () => $('modDlg').close();
+$('modQuery').addEventListener('input', e => { modQuery = e.target.value; renderMods(); });
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openModules(); }
+});
 
 /* ---------- 设置 ---------- */
 async function loadConfig(){
@@ -401,7 +515,7 @@ inputEl.addEventListener('keydown', e => {
 });
 inputEl.addEventListener('input', () => {
   inputEl.style.height = 'auto';
-  inputEl.style.height = Math.min(180, Math.max(44, inputEl.scrollHeight)) + 'px';
+  inputEl.style.height = Math.min(180, Math.max(30, inputEl.scrollHeight)) + 'px';
 });
 </script>
 </body>
