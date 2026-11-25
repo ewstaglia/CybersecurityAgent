@@ -15,6 +15,7 @@ from .facts_refresh import FactsRefreshModule
 from .facts_view import FactsViewModule
 from .host_facts import HostFactsModule
 from .lan_scan import LanScanModule
+from .remote_exec import RemoteExecModule
 
 
 def build_registry(db_path: Optional[str] = None) -> ModuleRegistry:
@@ -29,10 +30,11 @@ def build_registry(db_path: Optional[str] = None) -> ModuleRegistry:
     registry.register(FactsRefreshModule(db_path).spec())
     registry.register(FactsViewModule(db_path).spec())
     registry.register(ConfigBaselineModule(db_path).spec())
+    registry.register(RemoteExecModule(db_path).spec())
     return registry
 
 
 __all__ = ["build_registry", "LanScanModule", "AssetQueryModule",
            "AssetTableModule", "AssetDiffModule", "CredentialModule",
            "HostAuthCheckModule", "HostFactsModule", "FactsRefreshModule",
-           "FactsViewModule", "ConfigBaselineModule"]
+           "FactsViewModule", "ConfigBaselineModule", "RemoteExecModule"]

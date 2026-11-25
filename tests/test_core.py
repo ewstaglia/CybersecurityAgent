@@ -740,5 +740,72 @@ class TestAssetDiff(unittest.TestCase):
         self.assertTrue(all(i["ip"] == "10.0.0.3" for i in r.data["items"]))
 
 
+class TestRemoteExec(unittest.TestCase):
+    def test_build_command_ok(self) -> None:
+        from secagent.modules.remote_exec.module import build_command
+        self.assertEqual(build_command("disk", {})[0], "df -h")
+        self.assertEqual(build_command("memory", {})[0], "free -m")
+
+    def test_unknown_action(self) -> None:
+        from secagent.modules.remote_exec.module import build_command
+        cmd, err = build_command("rm_rf", {})
+        self.assertIsNone(cmd)
+        self.assertIn("不支持的操作", err)
+
+    def test_missing_param(self) -> None:
+        from secagent.modules.remote_exec.module import build_command
+        cmd, err = build_command("service_status", {})
+        self.assertIsNone(cmd)
+        self.assertIn("缺少参数", err)
+
+    def test_rejects_command_injection(self) -> None:
+        from secagent.modules.remote_exec.module import build_command
+        for bad in ("nginx; rm -rf /", "nginx && id", "$(whoami)", "a`id`b", "ng inx"):
+            cmd, err = build_command("service_status", {"service": bad})
+            self.assertIsNone(cmd, bad)
+            self.assertIn("非法字符", err)
+
+    def test_rejects_path_traversal(self) -> None:
+        from secagent.modules.remote_exec.module import build_command
+        for bad in ("/etc/passwd", "/var/log/../../etc/shadow", "/var/log/a;id"):
+            cmd, _ = build_command("log_tail", {"path": bad, "lines": 10})
+            self.assertIsNone(cmd, bad)
+
+    def test_lines_range(self) -> None:
+        from secagent.modules.remote_exec.module import build_command
+        self.assertIsNone(build_command("log_tail", {"path": "/var/log/messages", "lines": 0})[0])
+        self.assertIsNone(build_command("log_tail", {"path": "/var/log/messages", "lines": 999})[0])
+        cmd, _ = build_command("log_tail", {"path": "/var/log/messages", "lines": 50})
+        self.assertEqual(cmd, "tail -n 50 /var/log/messages")
+
+    def test_extra_args_rejected(self) -> None:
+        from secagent.modules.remote_exec.module import build_command
+        cmd, err = build_command("uptime", {"service": "nginx"})
+        self.assertIsNone(cmd)
+        self.assertIn("不需要参数", err)
+
+    def test_confirm_and_dry_run(self) -> None:
+        from secagent.modules.credential import CredentialModule
+        from secagent.modules.remote_exec import RemoteExecModule
+        tmp = tempfile.mkdtemp()
+        path = os.path.join(tmp, "e.db")
+        db = Database(path)
+        scan = db.begin_scan("lan_scan", "10.0.0.0/24", {})
+        db.upsert_host({"ip": "127.0.0.1", "device_type": "Linux/Unix 服务器",
+                        "is_server": True, "open_ports": "22", "port_count": 1}, scan)
+        db.finish_scan(scan, "success", {})
+        db.close()
+        mod = RemoteExecModule(path)
+        self.assertEqual(mod.run(action="disk", confirm=True).status, "success")  # 无凭证 → 0 台
+        CredentialModule(path).run(ip="127.0.0.1", username="root", password="x")
+        r = mod.run(action="disk", confirm=False)
+        self.assertEqual(r.status, "error")
+        self.assertIn("需要用户明确同意", r.error)
+        r2 = mod.run(action="disk", dry_run=True)
+        self.assertEqual(r2.status, "success")
+        self.assertFalse(r2.data["executed"])
+        self.assertEqual(r2.data["targets"], ["127.0.0.1"])
+
+
 if __name__ == "__main__":
     unittest.main()

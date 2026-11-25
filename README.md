@@ -199,6 +199,32 @@ python -m secagent diff --hours 6 --ip 192.168.8.35
 
 注意：只反映**库里记录过**的变化。这段时间没跑扫描/采集/基线，就不会有记录。
 
+### remote_exec — 远程只读执行（risk=high，destructive）
+
+在白名单内对带 SSH 凭证的设备批量执行只读命令。**不接受自由 shell**：
+
+| action | 命令 | 参数 |
+|---|---|---|
+| `uptime` / `disk` / `memory` / `kernel` | `uptime` / `df -h` / `free -m` / `uname -a` | - |
+| `top_cpu` | `ps aux --sort=-%cpu \| head -n 11` | - |
+| `listening` | `ss -tuln \|\| netstat -tuln` | - |
+| `users` | `who; last -n 10` | - |
+| `dmesg` | `dmesg \| tail -n 30` | - |
+| `service_status` | `systemctl status` / `service status` | `service` |
+| `log_tail` | `tail -n N /var/log/...` | `path`（限 /var/log 下）、`lines`(1~500) |
+| `package` | `rpm -q` / `dpkg -l` | `package` |
+
+防注入：参数逐项正则校验（服务名 `[A-Za-z0-9_.@-]`、包名 `[A-Za-z0-9_.+-]`、路径必须是
+`/var/log/` 下且不含 `..`），命令由模板拼接，**不经过 shell 变量**。
+
+```bash
+python -m secagent exec --action disk --ips 192.168.8.35 --confirm
+python -m secagent exec --action service_status --service nginx --confirm
+python -m secagent exec --action log_tail --path /var/log/messages --lines 50 --confirm
+```
+
+只读即安全：不含重启、删除、修改类命令；每台执行都写 `host_events`（`exec_run`）。
+
 ### credential_save — 设备凭证登记（risk=medium）
 
 用户提供登录凭证（用户名 + 密码/私钥），加密后与设备基本信息一起存进 SQLite，

@@ -329,6 +329,34 @@ def cmd_diff(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_exec(args: argparse.Namespace) -> int:
+    registry = build_default_registry()
+    params: Dict[str, Any] = {"action": args.action, "confirm": args.confirm,
+                              "dry_run": args.dry_run, "limit": args.limit}
+    if args.ips:
+        params["ips"] = [x.strip() for x in args.ips.replace(" ", ",").split(",") if x.strip()]
+    for key in ("service", "path", "package"):
+        val = getattr(args, key)
+        if val:
+            params[key] = val
+    if args.lines:
+        params["lines"] = args.lines
+    if args.db:
+        params["db_path"] = args.db
+    result = registry.dispatch("remote_exec", params)
+    print(f"[{result.status}] {result.summary}")
+    if result.error:
+        print("原因：", result.error)
+        return 1
+    for r in (result.data or {}).get("results") or []:
+        if r["status"] == "ok":
+            print(f"\n=== {r['ip']} ===")
+            print(r.get("output") or "(无输出)")
+        else:
+            print(f"\n=== {r['ip']} === {r['status']}: {r.get('error')}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="secagent", description="网络安全运维 agent 模块集")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -414,6 +442,21 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--ip", help="只看某台设备")
     d.add_argument("--db", help="SQLite 路径，缺省 data/secops.db")
     d.set_defaults(func=cmd_diff)
+
+    e = sub.add_parser("exec", help="远程只读执行（白名单）")
+    e.add_argument("--action", required=True,
+                   choices=["uptime", "disk", "memory", "top_cpu", "listening", "users",
+                            "kernel", "dmesg", "service_status", "log_tail", "package"])
+    e.add_argument("--ips", help="目标 IP，逗号分隔；缺省=所有带 SSH 凭证设备")
+    e.add_argument("--service", help="service_status 的服务名")
+    e.add_argument("--path", help="log_tail 的日志路径（/var/log 下）")
+    e.add_argument("--lines", type=int, help="log_tail 的行数")
+    e.add_argument("--package", help="package 的包名")
+    e.add_argument("--limit", type=int, default=10)
+    e.add_argument("--confirm", action="store_true", help="确认执行")
+    e.add_argument("--dry-run", action="store_true", dest="dry_run")
+    e.add_argument("--db", help="SQLite 路径")
+    e.set_defaults(func=cmd_exec)
     return parser
 
 
