@@ -109,6 +109,11 @@ class AssetQueryModule:
             rows = rows[:limit]
             stats = db.overview()
             cred_map = db.credential_map()
+            facts_map = {}
+            for fr in db.conn.execute(
+                    "SELECT h.ip, f.collected_at FROM host_facts f "
+                    "JOIN hosts h ON h.id=f.host_id ORDER BY f.id"):
+                facts_map[fr["ip"]] = fr["collected_at"]
             events = [dict(r) for r in db.recent_events(10)] if include_events else []
 
         conds = []
@@ -130,6 +135,7 @@ class AssetQueryModule:
             "open_ports": r.get("open_ports") or "",
             "port_count": r.get("port_count") or 0,
             "credential": cred_map.get(r["ip"], ""),
+            "facts_collected_at": facts_map.get(r["ip"]),
             "status": r.get("status"), "first_seen": r.get("first_seen"),
             "last_seen": r.get("last_seen"),
         } for r in rows]

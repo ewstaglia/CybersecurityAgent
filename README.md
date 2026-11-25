@@ -30,7 +30,9 @@ secagent/                 模块层
 │   │   └── module.py
 │   ├── host_facts/      # 登录采集配置（SSH）
 │   │   └── module.py
-│   └── facts_refresh/   # 批量刷新所有有凭证设备的详情
+│   ├── facts_refresh/   # 批量刷新所有有凭证设备的详情
+│   │   └── module.py
+│   └── facts_view/      # 读取库里已存的详情快照（只读）
 │       └── module.py
 └── cli.py               # 命令行入口（不经过 agent 也能验证模块）
 
@@ -291,6 +293,34 @@ set PYTHONPATH=%CD%\.deps
 ```bash
 python -m secagent refresh --dry-run                 # 先看清单
 python -m secagent refresh --confirm --profile full   # 执行
+```
+
+### facts_view — 设备详情快照（只读，risk=low）
+
+"看某台设备的详细信息"走这里：**从 SQLite 读最近一次快照，不登录目标**。
+快照可能过期，所以返回里一定带采集时间、相对时间和过期标记。
+
+| 参数 | 说明 |
+|---|---|
+| `ip` | 目标设备 |
+| `db_path` | 缺省 data/secops.db |
+
+返回：`collected_at`、`age_text`（"8 分钟前"）、`stale`（>24h 为 true）、
+`derived`（系统/内核/内存/磁盘/运行时长）、`key_facts`（标签+值，可直接排版成表）、
+`sections`（原始分节：网卡、路由、监听端口、账号、服务…）。
+
+库里没有快照时**不会自动登录**，而是提示先采集。
+
+三个"看详情"的入口差别：
+
+| 用户想 | 模块 | 数据来源 | 是否登录 |
+|---|---|---|---|
+| 看某台详情（可能旧） | `facts_view` | SQLite 快照 | 否 |
+| 要这台最新的 | `host_facts` | 现场采集 | 是（需确认） |
+| 全部刷新 | `facts_refresh` | 现场 ×N | 是（需确认） |
+
+```bash
+python -m secagent view --ip 192.168.8.35
 ```
 
 ## 对话界面

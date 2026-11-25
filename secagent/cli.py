@@ -274,6 +274,21 @@ def cmd_refresh(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_view(args: argparse.Namespace) -> int:
+    registry = build_default_registry()
+    params: Dict[str, Any] = {"ip": args.ip}
+    if args.db:
+        params["db_path"] = args.db
+    result = registry.dispatch("facts_view", params)
+    print(f"[{result.status}] {result.summary}")
+    if result.error:
+        print("原因：", result.error)
+        return 1
+    for item in (result.data or {}).get("key_facts") or []:
+        print(f"  {item['label']:<12} {item['value']}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="secagent", description="网络安全运维 agent 模块集")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -340,6 +355,11 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--delay-ms", type=int, default=300, dest="delay_ms")
     r.add_argument("--db", help="SQLite 路径，缺省 data/secops.db")
     r.set_defaults(func=cmd_refresh)
+
+    v = sub.add_parser("view", help="从库里读设备详情快照（不登录）")
+    v.add_argument("--ip", required=True, help="目标设备 IP")
+    v.add_argument("--db", help="SQLite 路径，缺省 data/secops.db")
+    v.set_defaults(func=cmd_view)
     return parser
 
 

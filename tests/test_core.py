@@ -505,5 +505,59 @@ class TestFactsRefresh(unittest.TestCase):
         self.assertEqual([t["ip"] for t in r.data["targets"]], ["10.0.0.2"])
 
 
+class TestFactsView(unittest.TestCase):
+    def setUp(self) -> None:
+        from secagent.modules.facts_view import FactsViewModule
+        self.tmp = tempfile.mkdtemp()
+        self.db_path = os.path.join(self.tmp, "v.db")
+        db = Database(self.db_path)
+        scan = db.begin_scan("lan_scan", "10.0.0.0/24", {})
+        hid, _, _ = db.upsert_host({"ip": "10.0.0.7", "device_type": "Linux/Unix 服务器",
+                                    "is_server": True, "open_ports": "22", "port_count": 1}, scan)
+        db.finish_scan(scan, "success", {})
+        db.save_facts(hid, "ssh", "basic",
+                      {"os": "CentOS release 6.5", "kernel": "2.6.32-431",
+                       "cpu": "4", "disk": "/dev/mapper/x 41G 30G 8G 82% /"},
+                      {"os_name": "CentOS release 6.5", "kernel": "2.6.32-431",
+                       "mem_total_mb": 8001, "disk_used_pct": 82, "uptime_days": 775.9})
+        self.hid = hid
+        db.close()
+        self.mod = FactsViewModule(self.db_path)
+
+    def test_reads_snapshot_from_db(self) -> None:
+        r = self.mod.run(ip="10.0.0.7")
+        self.assertEqual(r.status, "success")
+        self.assertTrue(r.data["has_snapshot"])
+        self.assertEqual(r.data["derived"]["os_name"], "CentOS release 6.5")
+        self.assertEqual(r.data["derived"]["disk_used_pct"], 82)
+        self.assertIn("采集于", r.summary)
+        self.assertFalse(r.data["stale"])
+
+    def test_stale_when_old(self) -> None:
+        db = Database(self.db_path)
+        db.conn.execute("UPDATE host_facts SET collected_at='2020-01-01T00:00:00+08:00'")
+        db.conn.commit()
+        db.close()
+        r = self.mod.run(ip="10.0.0.7")
+        self.assertTrue(r.data["stale"])
+        self.assertIn("数据已过期", r.summary)
+
+    def test_no_snapshot_returns_hint(self) -> None:
+        db = Database(self.db_path)
+        scan = db.begin_scan("lan_scan", "10.0.0.0/24", {})
+        db.upsert_host({"ip": "10.0.0.8", "device_type": "Linux/Unix 服务器",
+                        "is_server": True, "open_ports": "22", "port_count": 1}, scan)
+        db.finish_scan(scan, "success", {})
+        db.close()
+        r = self.mod.run(ip="10.0.0.8")
+        self.assertEqual(r.status, "success")
+        self.assertFalse(r.data["has_snapshot"])
+        self.assertIn("还没有采集过", r.summary)
+
+    def test_unknown_host(self) -> None:
+        r = self.mod.run(ip="10.0.0.200")
+        self.assertEqual(r.status, "error")
+
+
 if __name__ == "__main__":
     unittest.main()
