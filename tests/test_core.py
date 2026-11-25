@@ -448,5 +448,62 @@ class TestHostFacts(unittest.TestCase):
         db.close()
 
 
+class TestFactsRefresh(unittest.TestCase):
+    def setUp(self) -> None:
+        from secagent.modules.credential import CredentialModule
+        from secagent.modules.facts_refresh import FactsRefreshModule
+        self.tmp = tempfile.mkdtemp()
+        self.db_path = os.path.join(self.tmp, "r.db")
+        db = Database(self.db_path)
+        scan = db.begin_scan("lan_scan", "10.0.0.0/24", {})
+        for ip in ("10.0.0.1", "10.0.0.2"):
+            db.upsert_host({"ip": ip, "device_type": "Linux/Unix 服务器",
+                            "is_server": True, "open_ports": "22", "port_count": 1}, scan)
+        db.finish_scan(scan, "success", {})
+        db.close()
+        CredentialModule(self.db_path).run(ip="10.0.0.1", username="root", password="x",
+                                           protocol="ssh")
+        CredentialModule(self.db_path).run(ip="10.0.0.2", username="admin", password="y",
+                                           protocol="rdp")
+        self.mod = FactsRefreshModule(self.db_path)
+
+    def test_requires_confirm(self) -> None:
+        r = self.mod.run(confirm=False)
+        self.assertEqual(r.status, "error")
+        self.assertIn("需要用户明确同意", r.error)
+
+    def test_dry_run_lists_only_credentialed_hosts(self) -> None:
+        r = self.mod.run(dry_run=True)
+        self.assertEqual(r.status, "success")
+        self.assertFalse(r.data["executed"])
+        self.assertEqual({t["ip"] for t in r.data["targets"]}, {"10.0.0.1", "10.0.0.2"})
+
+    def test_skips_non_ssh_protocol(self) -> None:
+        r = self.mod.run(confirm=True)
+        self.assertEqual(r.status, "success")
+        skipped = [x for x in r.data["results"] if x["status"] == "skipped"]
+        self.assertEqual([x["ip"] for x in skipped], ["10.0.0.2"])
+        self.assertIn("仅支持 SSH", skipped[0]["reason"])
+
+    def test_no_credential_hosts(self) -> None:
+        from secagent.modules.facts_refresh import FactsRefreshModule
+        tmp = tempfile.mkdtemp()
+        path = os.path.join(tmp, "empty.db")
+        db = Database(path)
+        scan = db.begin_scan("lan_scan", "10.0.0.0/24", {})
+        db.upsert_host({"ip": "10.0.0.9", "device_type": "Linux/Unix 服务器",
+                        "is_server": True, "open_ports": "22", "port_count": 1}, scan)
+        db.finish_scan(scan, "success", {})
+        db.close()
+        r = FactsRefreshModule(path).run(confirm=True)
+        self.assertEqual(r.status, "success")
+        self.assertEqual(r.data["total"], 0)
+        self.assertIn("还没有任何带凭证的设备", r.summary)
+
+    def test_only_filter(self) -> None:
+        r = self.mod.run(dry_run=True, only=["10.0.0.2"])
+        self.assertEqual([t["ip"] for t in r.data["targets"]], ["10.0.0.2"])
+
+
 if __name__ == "__main__":
     unittest.main()

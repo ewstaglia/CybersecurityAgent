@@ -9,6 +9,7 @@ from __future__ import annotations
 import ipaddress
 import re
 import socket
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -17,6 +18,11 @@ from ...core.db import Database
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DB = PROJECT_ROOT / "data" / "secops.db"
+
+# 依赖装在项目内 .deps（全局 site-packages 可能受限）
+_LOCAL_DEPS = PROJECT_ROOT / ".deps"
+if _LOCAL_DEPS.exists() and str(_LOCAL_DEPS) not in sys.path:
+    sys.path.insert(0, str(_LOCAL_DEPS))
 
 BASIC_CMDS = """
 echo '###os'; (cat /etc/redhat-release 2>/dev/null || cat /etc/os-release 2>/dev/null | head -5)
@@ -176,7 +182,7 @@ class HostFactsModule:
         if cred["secret_type"] != "password":
             return ModuleResult.fail("当前只支持密码认证的 SSH 凭证")
 
-        port_open = self._port_open(ip, cred.get("port") or 22)
+        port_open = self._port_open_retry(ip, cred.get("port") or 22)
         if dry_run:
             return ModuleResult.ok(
                 f"{ip} 凭证已登记（{cred['username']}），22 端口{'可达' if port_open else '不可达'}，未登录。",
@@ -243,6 +249,18 @@ class HostFactsModule:
         })
 
     # ------------------------------------------------------------------ 工具
+    @staticmethod
+    def _port_open_retry(ip: str, port: int, attempts: int = 2,
+                         timeout: float = 2.5) -> bool:
+        """端口预检带一次重试：老设备在负载高时偶发 SYN 超时，避免误报"不可达"。"""
+        for i in range(attempts):
+            if HostFactsModule._port_open(ip, port, timeout):
+                return True
+            if i + 1 < attempts:
+                import time as _t
+                _t.sleep(0.5)
+        return False
+
     @staticmethod
     def _port_open(ip: str, port: int, timeout: float = 1.5) -> bool:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

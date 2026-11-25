@@ -28,7 +28,9 @@ secagent/                 模块层
 │   │   └── module.py
 │   ├── auth_check/      # 凭证登录校验（SMB）
 │   │   └── module.py
-│   └── host_facts/      # 登录采集配置（SSH）
+│   ├── host_facts/      # 登录采集配置（SSH）
+│   │   └── module.py
+│   └── facts_refresh/   # 批量刷新所有有凭证设备的详情
 │       └── module.py
 └── cli.py               # 命令行入口（不经过 agent 也能验证模块）
 
@@ -264,6 +266,31 @@ python -m secagent facts --ip 192.168.8.35 --confirm --profile full
 ```bash
 python -m pip install paramiko --target ./.deps
 set PYTHONPATH=%CD%\.deps
+```
+
+### facts_refresh — 批量刷新设备详情（risk=high，destructive）
+
+一次把所有**已登记凭证**的设备逐个登录、采集详情并写库。用户说"更新/刷新详细信息"时走这里。
+
+| 参数 | 类型 | 缺省 | 说明 |
+|---|---|---|---|
+| `confirm` | bool | **false** | 必须 true，否则只列清单不登录 |
+| `profile` | enum | basic | 同 host_facts |
+| `only` | string[] | 全部 | 只刷新指定 IP |
+| `limit` | int | 50 | 最多处理多少台 |
+| `delay_ms` | int | 300 | 每台间隔，避免压垮老设备 |
+| `dry_run` | bool | false | 只列将要处理的目标 |
+
+行为：
+
+- 只处理**有凭证**的设备；没凭证的一律跳过并说明（不会去猜密码）
+- 凭证协议不是 SSH 的（比如 RDP）跳过，原因写清楚
+- 每台成功/失败单独记录，部分失败不影响整体；失败原因区分「协议不支持 / 端口不可达 / 认证失败 / 指纹变化」
+- 每台都写 `host_facts` 快照 + `host_events` 审计
+
+```bash
+python -m secagent refresh --dry-run                 # 先看清单
+python -m secagent refresh --confirm --profile full   # 执行
 ```
 
 ## 对话界面

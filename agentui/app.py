@@ -9,6 +9,11 @@ import sys
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
+# 项目内依赖目录（全局 site-packages 受限时用 pip --target 装到这里）
+_DEPS = Path(__file__).resolve().parents[1] / ".deps"
+if _DEPS.exists():
+    sys.path.insert(0, str(_DEPS))
+
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 from secagent.core.registry import build_default_registry

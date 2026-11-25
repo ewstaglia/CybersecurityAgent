@@ -251,6 +251,29 @@ def cmd_facts(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_refresh(args: argparse.Namespace) -> int:
+    registry = build_default_registry()
+    params: Dict[str, Any] = {"confirm": args.confirm, "profile": args.profile,
+                              "dry_run": args.dry_run, "delay_ms": args.delay_ms}
+    if args.only:
+        params["only"] = [x.strip() for x in args.only.replace(" ", ",").split(",") if x.strip()]
+    if args.db:
+        params["db_path"] = args.db
+    result = registry.dispatch("facts_refresh", params)
+    print(f"[{result.status}] {result.summary}")
+    if result.error:
+        print("原因：", result.error)
+        return 1
+    rows = (result.data or {}).get("results") or []
+    for r in rows:
+        if r["status"] == "ok":
+            print(f"  ✓ {r['ip']:<15} {r.get('os_name') or '-'} | 磁盘 {r.get('disk_used_pct')}%"
+                  f" | 运行 {r.get('uptime_days')} 天")
+        else:
+            print(f"  ✗ {r['ip']:<15} {r['status']}: {r.get('error') or r.get('reason')}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="secagent", description="网络安全运维 agent 模块集")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -307,6 +330,16 @@ def build_parser() -> argparse.ArgumentParser:
                    help="只检查凭证与端口，不登录")
     f.add_argument("--db", help="SQLite 路径，缺省 data/secops.db")
     f.set_defaults(func=cmd_facts)
+
+    r = sub.add_parser("refresh", help="批量刷新所有有凭证设备的详细信息")
+    r.add_argument("--profile", default="basic", choices=["basic", "full"])
+    r.add_argument("--only", help="只刷新这些 IP，逗号分隔")
+    r.add_argument("--confirm", action="store_true", help="确认执行真实登录")
+    r.add_argument("--dry-run", action="store_true", dest="dry_run",
+                   help="只列出待处理设备")
+    r.add_argument("--delay-ms", type=int, default=300, dest="delay_ms")
+    r.add_argument("--db", help="SQLite 路径，缺省 data/secops.db")
+    r.set_defaults(func=cmd_refresh)
     return parser
 
 

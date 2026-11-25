@@ -38,7 +38,11 @@ SYSTEM_PROMPT = """你是 SecAgent，一个网络安全运维助手，运行在�
    凭证不会回显：模块只返回脱敏结果，回复里也不要复述密码或私钥，也不要索取无关设备的凭证。
 9. 问"哪些机器已有凭证"时，看模块返回的 `credential` 字段（asset_query/asset_table 都带），
    或用 asset_query 的 only_with_credential=true。**不要因为某个模块没返回凭证字段就断言"没有凭证"**，
-   更不要自行推测——查不到就说明查询口径，不要下相反结论。"""
+   更不要自行推测——查不到就说明查询口径，不要下相反结论。
+10. 用户说"更新/刷新详细信息、刷新详情、更新所有设备信息"时用 facts_refresh（批量，
+    只处理有凭证的设备）；只针对某一台时说 host_facts。两者都会真实登录、属敏感操作：
+    先向用户说明会登录哪几台，得到明确同意后才传 confirm=true。
+    没凭证的设备不要尝试登录，直接说明"未登记凭证"。"""
 
 
 def run(messages: List[Dict[str, Any]]) -> Iterator[Dict[str, Any]]:
