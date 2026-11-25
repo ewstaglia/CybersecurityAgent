@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Optional
 
 from ..core.registry import ModuleRegistry
+from .asset_diff import AssetDiffModule
 from .asset_query import AssetQueryModule
 from .asset_table import AssetTableModule
 from .auth_check import HostAuthCheckModule
@@ -21,6 +22,7 @@ def build_registry(db_path: Optional[str] = None) -> ModuleRegistry:
     registry.register(LanScanModule(db_path).spec())
     registry.register(AssetQueryModule(db_path).spec())
     registry.register(AssetTableModule(db_path).spec())
+    registry.register(AssetDiffModule(db_path).spec())
     registry.register(CredentialModule(db_path).spec())
     registry.register(HostAuthCheckModule(db_path).spec())
     registry.register(HostFactsModule(db_path).spec())
@@ -31,6 +33,6 @@ def build_registry(db_path: Optional[str] = None) -> ModuleRegistry:
 
 
 __all__ = ["build_registry", "LanScanModule", "AssetQueryModule",
-           "AssetTableModule", "CredentialModule", "HostAuthCheckModule",
-           "HostFactsModule", "FactsRefreshModule", "FactsViewModule",
-           "ConfigBaselineModule"]
+           "AssetTableModule", "AssetDiffModule", "CredentialModule",
+           "HostAuthCheckModule", "HostFactsModule", "FactsRefreshModule",
+           "FactsViewModule", "ConfigBaselineModule"]

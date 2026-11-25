@@ -651,5 +651,94 @@ class TestBaseline(unittest.TestCase):
         db.close()
 
 
+class TestAssetDiff(unittest.TestCase):
+    def setUp(self) -> None:
+        from secagent.modules.asset_diff import AssetDiffModule
+        self.tmp = tempfile.mkdtemp()
+        self.db_path = os.path.join(self.tmp, "d.db")
+        db = Database(self.db_path)
+        scan1 = db.begin_scan("lan_scan", "10.0.0.0/24", {})
+        a, _, _ = db.upsert_host({"ip": "10.0.0.1", "device_type": "Linux/Unix 服务器",
+                                  "is_server": True, "open_ports": "22,80", "port_count": 2}, scan1)
+        db.sync_ports(a, [{"port": 22}, {"port": 80}])
+        b, _, _ = db.upsert_host({"ip": "10.0.0.2", "device_type": "Web 服务器",
+                                  "is_server": True, "open_ports": "80", "port_count": 1}, scan1)
+        db.sync_ports(b, [{"port": 80}])
+        db.finish_scan(scan1, "success", {"hosts_alive": 2, "servers": 2})
+        # 第一次扫描发现的两台算"历史资产"，避免被当成本次新增
+        db.conn.execute(
+            "UPDATE hosts SET first_seen='2026-01-01T00:00:00+08:00' "
+            "WHERE ip IN ('10.0.0.1','10.0.0.2')")
+        db.conn.execute(
+            "UPDATE ports SET first_seen='2026-01-01T00:00:00+08:00' "
+            "WHERE host_id IN (?,?)", (a, b))
+        db.conn.commit()
+
+        # 第二次：A 的 22 关闭、8080 新开，新增 C
+        scan2 = db.begin_scan("lan_scan", "10.0.0.0/24", {})
+        a2, _, _ = db.upsert_host({"ip": "10.0.0.1", "device_type": "Linux/Unix 服务器",
+                                   "is_server": True, "open_ports": "80,8080", "port_count": 2}, scan2)
+        db.sync_ports(a2, [{"port": 80}, {"port": 8080}])
+        c, _, _ = db.upsert_host({"ip": "10.0.0.3", "device_type": "Web 服务器",
+                                  "is_server": True, "open_ports": "443", "port_count": 1}, scan2)
+        db.sync_ports(c, [{"port": 443}])
+        db.finish_scan(scan2, "success", {"hosts_alive": 2, "servers": 2})
+        db.mark_down(["10.0.0.2"])
+
+        # A 的两次详情快照：磁盘 50% → 90%（第一次早于时间窗）
+        db.save_facts(a, "ssh", "basic", {"os": "CentOS 6.5"},
+                      {"os_name": "CentOS 6.5", "disk_used_pct": 50, "uptime_days": 100})
+        db.conn.execute(
+            "UPDATE host_facts SET collected_at='2026-01-01T00:00:00+08:00' "
+            "WHERE id=(SELECT MIN(id) FROM host_facts)")
+        db.save_facts(a, "ssh", "basic", {"os": "CentOS 6.5"},
+                      {"os_name": "CentOS 6.5", "disk_used_pct": 90, "uptime_days": 100.2})
+
+        # A 的两次基线：root 直登 → 变为防火墙未启用（第一次早于时间窗）
+        f1 = [{"id": "ssh_root_login", "title": "允许 root 直接登录 SSH", "status": "fail",
+               "severity": "high", "evidence": "PermitRootLogin yes"}]
+        f2 = [{"id": "firewall_disabled", "title": "未启用主机防火墙", "status": "fail",
+               "severity": "high", "evidence": "iptables 规则行数 0"}]
+        db.save_baseline(a, "CentOS 6.5", f1, {"high": 1})
+        db.conn.execute(
+            "UPDATE baseline_runs SET collected_at='2026-01-01T00:00:00+08:00' "
+            "WHERE id=(SELECT MIN(id) FROM baseline_runs)")
+        db.save_baseline(a, "CentOS 6.5", f2, {"high": 1})
+        db.close()
+        self.mod = AssetDiffModule(self.db_path)
+
+    def test_detects_all_change_kinds(self) -> None:
+        r = self.mod.run(hours=24)
+        self.assertEqual(r.status, "success")
+        c = r.data["counts"]
+        self.assertEqual(c["hosts_new"], 1)        # 10.0.0.3
+        self.assertEqual(c["hosts_down"], 1)       # 10.0.0.2
+        self.assertEqual(c["ports_opened"], 1)     # 443
+        self.assertEqual(c["ports_closed"], 1)     # 22
+        self.assertGreaterEqual(c["facts_changed"], 1)
+        self.assertEqual(c["baseline_new"], 1)     # firewall_disabled
+        self.assertEqual(c["baseline_fixed"], 1)   # ssh_root_login
+        types = {i["type"] for i in r.data["items"]}
+        self.assertIn("facts_disk", types)
+        self.assertIn("baseline_new", types)
+        self.assertIn("baseline_fixed", types)
+
+    def test_disk_jump_is_high(self) -> None:
+        r = self.mod.run(hours=24)
+        disk = [i for i in r.data["items"] if i["type"] == "facts_disk"][0]
+        self.assertEqual(disk["severity"], "high")   # 90% 触发高危
+        self.assertIn("50% → 90%", disk["title"])
+
+    def test_window_excludes_everything(self) -> None:
+        r = self.mod.run(since="2099-01-01T00:00:00+08:00")
+        self.assertEqual(r.data["counts"]["hosts_new"], 0)
+        self.assertIn("没有检测到", r.summary)
+
+    def test_ip_filter(self) -> None:
+        r = self.mod.run(hours=24, ip="10.0.0.3")
+        self.assertEqual(r.data["counts"]["hosts_new"], 1)
+        self.assertTrue(all(i["ip"] == "10.0.0.3" for i in r.data["items"]))
+
+
 if __name__ == "__main__":
     unittest.main()

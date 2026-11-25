@@ -255,7 +255,20 @@ class LanScanModule:
                         continue
                     if any(addr in n for n in scanned_nets) and row["ip"] not in seen:
                         down_ips.append(row["ip"])
-                stats["down"] = db.mark_down(down_ips)
+
+                # 安全阀：本次存活数远低于上次扫描时，说明扫描本身残缺（网络抖动/超时），
+                # 不能据此把大批资产标成掉线——否则一次抖动会污染整个台账。
+                prev = db.conn.execute(
+                    "SELECT hosts_alive FROM scans WHERE subnet=? AND status='success' "
+                    "AND id<? ORDER BY id DESC LIMIT 1", (subnet_text, scan_id)).fetchone()
+                prev_alive = int(prev["hosts_alive"]) if prev else 0
+                skipped_down = False
+                if down_ips and prev_alive >= 20 and stats["alive"] < prev_alive * 0.5:
+                    skipped_down = True
+                    stats["down_candidates"] = len(down_ips)
+                else:
+                    stats["down"] = db.mark_down(down_ips)
+                    stats["down_candidates"] = len(down_ips)
                 db.finish_scan(scan_id, "success", {
                     "hosts_alive": stats["alive"], "servers": stats["servers"],
                     "created": stats["created"], "updated": stats["updated"],
@@ -304,6 +317,9 @@ class LanScanModule:
             f"新增 {stats['created']} 台、更新 {stats['updated']} 台、掉线 {stats['down']} 台；"
             f"开放端口 {stats['ports_open']} 个；耗时 {total_ms / 1000:.1f}s。"
         )
+        if stats.get("down_candidates", 0) and not stats.get("down", 0):
+            summary += (f"⚠️ 本次仅探活 {stats['alive']} 台，远低于上次，"
+                        f"判定为扫描异常，未把 {stats['down_candidates']} 台候选标记为掉线。")
         if by_type:
             top = "、".join(f"{k} {v} 台" for k, v in sorted(by_type.items(), key=lambda x: -x[1]))
             summary += f"类型分布：{top}。"

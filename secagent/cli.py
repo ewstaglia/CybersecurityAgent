@@ -309,6 +309,26 @@ def cmd_baseline(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_diff(args: argparse.Namespace) -> int:
+    registry = build_default_registry()
+    params: Dict[str, Any] = {"hours": args.hours}
+    if args.since:
+        params["since"] = args.since
+    if args.ip:
+        params["ip"] = args.ip
+    if args.db:
+        params["db_path"] = args.db
+    result = registry.dispatch("asset_diff", params)
+    print(f"[{result.status}] {result.summary}")
+    if result.error:
+        print("原因：", result.error)
+        return 1
+    labels = {"high": "高", "warn": "关注", "info": "信息"}
+    for it in (result.data or {}).get("items") or []:
+        print(f"  [{labels.get(it['severity'], it['severity'])}] {it['title']} — {it['detail']}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="secagent", description="网络安全运维 agent 模块集")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -387,6 +407,13 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--dry-run", action="store_true", dest="dry_run", help="只检查凭证与端口")
     b.add_argument("--db", help="SQLite 路径，缺省 data/secops.db")
     b.set_defaults(func=cmd_baseline)
+
+    d = sub.add_parser("diff", help="对比一段时间内的资产变化")
+    d.add_argument("--hours", type=int, default=24, help="回看小时数，默认 24")
+    d.add_argument("--since", help="起始时间（ISO），优先于 --hours")
+    d.add_argument("--ip", help="只看某台设备")
+    d.add_argument("--db", help="SQLite 路径，缺省 data/secops.db")
+    d.set_defaults(func=cmd_diff)
     return parser
 
 

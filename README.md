@@ -179,6 +179,26 @@ python -m secagent asset_table            # 终端表格
 python -m secagent asset_table --servers-only --limit 20
 ```
 
+### asset_diff — 资产变更对比（只读，risk=low）
+
+对比一段时间内的变化，数据全部来自库里已有记录（不联网、不登录）：
+
+| 变化类型 | 数据来源 |
+|---|---|
+| 新增主机 / 首次纳入 | `hosts.first_seen`（首批入库会合并成一条，不刷屏） |
+| 离线主机 | `hosts.status='down'` 且窗口内有 `host_down` 事件 |
+| 曾掉线又恢复 | 只报总数，不逐条列出（避免扫描抖动刷屏） |
+| 端口新开 / 关闭 | `ports.first_seen` / `ports.closed_at` |
+| 磁盘、重启、系统变更 | `host_facts` 窗口末次 vs 窗口前（或窗口首次）快照 |
+| 基线新增/已修复 | `baseline_runs` 两次结果按 finding.id 对比 |
+
+```bash
+python -m secagent diff --hours 24
+python -m secagent diff --hours 6 --ip 192.168.8.35
+```
+
+注意：只反映**库里记录过**的变化。这段时间没跑扫描/采集/基线，就不会有记录。
+
 ### credential_save — 设备凭证登记（risk=medium）
 
 用户提供登录凭证（用户名 + 密码/私钥），加密后与设备基本信息一起存进 SQLite，
@@ -395,6 +415,10 @@ SSE 事件类型：
 
 **增量更新语义**：同一 IP 重复扫描不会新增行，只更新 `last_seen`、`scan_count`
 和真正变化的字段；端口表保留历史关闭记录，供后续"资产变化"类问题使用。
+
+**掉线判定有安全阀**：一次扫描的存活数若低于上次的 50%，判定为扫描残缺（网络抖动/超时），
+只提示、不把候选主机标成离线——否则一次抖动会污染整个台账（实测踩过：一次异常扫描把
+69 台在线设备标成掉线）。
 
 ## 新增一个模块的步骤
 
