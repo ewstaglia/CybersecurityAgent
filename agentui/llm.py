@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any, Dict, Iterable, List, Optional
 
 import requests
@@ -10,6 +11,25 @@ import requests
 
 class LLMError(RuntimeError):
     pass
+
+
+def _post(cfg: Dict[str, Any], url: str, payload: Dict[str, Any],
+          headers: Dict[str, str], timeout: int) -> requests.Response:
+    """发请求；默认绕开系统代理（Windows 上常配着 127.0.0.1:xxx 的代理，
+    它会拦 TLS 导致 SSLEOFError）。确实需要代理时在配置里写 proxy。"""
+    proxy = (cfg.get("proxy") or "").strip()
+    last: Optional[Exception] = None
+    for attempt in range(2):
+        sess = requests.Session()
+        sess.trust_env = False
+        try:
+            return sess.post(url, json=payload, headers=headers, stream=True,
+                             timeout=(15, timeout),
+                             proxies={"http": proxy, "https": proxy} if proxy else None)
+        except requests.RequestException as exc:
+            last = exc
+            time.sleep(0.8)
+    raise LLMError(f"连接模型服务失败：{last}") from last
 
 
 def chat_stream(cfg: Dict[str, Any], messages: List[Dict[str, Any]],
@@ -35,11 +55,7 @@ def chat_stream(cfg: Dict[str, Any], messages: List[Dict[str, Any]],
     if cfg.get("api_key"):
         headers["Authorization"] = f"Bearer {cfg['api_key']}"
 
-    try:
-        resp = requests.post(url, json=payload, headers=headers,
-                             stream=True, timeout=(15, timeout))
-    except requests.RequestException as exc:
-        raise LLMError(f"连接模型服务失败：{exc}") from exc
+    resp = _post(cfg, url, payload, headers, timeout)
 
     if resp.status_code >= 400:
         body = resp.text[:600]
