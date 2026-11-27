@@ -62,7 +62,7 @@ class FactsRefreshModule:
             risk="high",
             destructive=True,
             tags=["facts", "inventory", "batch"],
-            keywords=["更新详细信息","刷新详情","更新所有设备信息","批量采集","刷新资产详情"],
+            keywords=["批量刷新", "刷新详情", "批量采集"],
             examples=["更新所有有凭证设备的详细信息",
                       "刷新一下所有设备的详细配置"],
             category="配置详情",

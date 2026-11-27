@@ -438,15 +438,15 @@ function renderCats(){
 function matchMod(m, q){
   if (!q) return true;
   const hay = [m.title, m.name, m.description, m.category,
-               ...(m.keywords || []), ...(m.examples || [])].join(' ').toLowerCase();
+               ...(m.keywords || [])].join(' ').toLowerCase();
   return hay.includes(q);
 }
 
 function renderMods(){
   const q = modQuery.trim().toLowerCase();
   const list = MODS.filter(m => (modCat === '全部' || m.category === modCat) && matchMod(m, q));
-  const cmdCount = MODS.reduce((n, m) => n + (m.keywords || []).length + (m.examples || []).length, 0);
-  $('modCount').textContent = `${MODS.length} 个模块 · ${cmdCount} 条指令`;
+  const kwCount = MODS.reduce((n, m) => n + (m.keywords || []).length, 0);
+  $('modCount').textContent = `${MODS.length} 个模块 · ${kwCount} 个关键词`;
 
   const box = $('modList');
   box.innerHTML = '';
@@ -466,7 +466,6 @@ function renderMods(){
       '<div class="mod-d">' + esc(m.description) + '</div><div class="kws"></div>';
     const kws = el.querySelector('.kws');
     (m.keywords || []).forEach(k => kws.appendChild(makeChip(k, 'kw')));
-    (m.examples || []).forEach(x => kws.appendChild(makeChip(x, 'ex')));
     box.appendChild(el);
   });
 }

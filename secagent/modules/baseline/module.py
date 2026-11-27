@@ -269,7 +269,7 @@ class ConfigBaselineModule:
             risk="high",
             destructive=True,
             tags=["security", "baseline", "audit", "ssh"],
-            keywords=["基线","安全检查","配置审计","漏洞","安全漏洞","合规检查"],
+            keywords=["基线", "安全配置", "配置审计", "合规", "加固"],
             examples=["给 192.168.8.35 做一次配置基线检查", "这台机器有哪些安全配置问题"],
             category="安全评估",
         )

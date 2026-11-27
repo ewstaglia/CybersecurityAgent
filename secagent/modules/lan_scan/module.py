@@ -110,7 +110,7 @@ class LanScanModule:
             risk="medium",
             destructive=False,
             tags=["asset", "discovery", "network"],
-            keywords=["扫描", "扫一下", "探活", "发现主机", "资产发现", "重新扫描", "最新状态"],
+            keywords=["扫描", "探活", "发现主机", "资产发现", "网段"],
             examples=["扫描一下局域网", "重新扫描 192.168.8.0/24", "看看有没有新上线的机器"],
             category="资产发现",
         )

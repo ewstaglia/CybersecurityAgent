@@ -124,7 +124,7 @@ class HostAuthCheckModule:
             risk="high",
             destructive=True,
             tags=["auth", "login", "smb"],
-            keywords=["登录","验证密码","能不能登录","试一下密码","登录校验"],
+            keywords=["登录校验", "验证密码", "账号可用"],
             examples=["验证一下 192.168.8.128 的凭证能不能登录",
                       "用登记的凭证登进去看看"],
             category="凭证与登录",

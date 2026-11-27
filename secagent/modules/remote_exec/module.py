@@ -133,7 +133,7 @@ class RemoteExecModule:
             risk="high",
             destructive=True,
             tags=["exec", "ops", "ssh"],
-            keywords=["执行命令","看一下状态","查服务","磁盘使用","进程","监听端口","日志"],
+            keywords=["执行命令", "服务状态", "磁盘", "内存", "进程", "日志"],
             examples=["看看这台机器的磁盘和内存", "查一下 192.168.8.35 的服务状态"],
             category="配置详情",
         )

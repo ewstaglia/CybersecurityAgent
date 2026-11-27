@@ -153,7 +153,7 @@ class HostFactsModule:
             risk="high",
             destructive=True,
             tags=["facts", "inventory", "ssh"],
-            keywords=["配置信息","采集配置","系统信息","登录看配置","硬件信息"],
+            keywords=["配置采集", "系统信息", "硬件信息"],
             examples=["采集 192.168.8.35 的配置信息", "登录这台机器看看系统版本和硬件"],
             category="配置详情",
         )

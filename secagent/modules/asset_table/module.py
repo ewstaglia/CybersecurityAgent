@@ -119,7 +119,7 @@ class AssetTableModule:
             risk="low",
             destructive=False,
             tags=["asset", "report", "readonly"],
-            keywords=["台账", "表格", "资产清单", "全部资产", "展示", "看数据"],
+            keywords=["台账", "表格", "资产清单", "全部资产"],
             examples=["把资产台账完整展示出来", "给我看全部资产的表格", "现在台账里都有些什么"],
             category="资产查询",
         )

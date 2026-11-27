@@ -88,7 +88,7 @@ class AssetDiffModule:
             risk="low",
             destructive=False,
             tags=["diff", "change", "readonly"],
-            keywords=["变化","变更","对比","差异","新增","掉线","昨天到今天","改了什么"],
+            keywords=["变化", "变更", "对比", "差异", "新增", "掉线"],
             examples=["最近 24 小时网络里有什么变化", "192.168.8.35 相比上次有什么变化"],
             category="资产查询",
         )

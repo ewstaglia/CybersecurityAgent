@@ -63,7 +63,7 @@ class CredentialModule:
             risk="medium",
             destructive=False,
             tags=["credential", "auth", "secret"],
-            keywords=["凭证", "密码", "登录", "账号", "保存密码", "凭据", "私钥"],
+            keywords=["凭证", "密码", "账号", "凭据", "私钥"],
             examples=["给 192.168.8.10 存一下登录凭证，用户名 root",
                       "把这台设备的 SSH 账号密码存起来"],
             category="凭证与登录",
