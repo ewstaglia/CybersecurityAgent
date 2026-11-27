@@ -257,6 +257,52 @@ python -m secagent credential --ip 192.168.8.107 --user root --password 'xxx'
 python -m secagent credential --ip 192.168.8.107 --user root --ask   # 交互输入，不进命令历史
 ```
 
+### credential_import — 表格批量导入凭证（risk=high，destructive）
+
+针对"20 台以上、手里有表格"的场景：把 xlsx / csv 交给对话界面，一次导入。
+
+用法：界面点输入框左边的「＋表」（或直接把文件拖进窗口）→ 表格解析预览 →
+按 Enter，agent 会先做**预检**并报账，你说「继续」才真正写库。
+
+**两步走，不会一口气写错一表人：**
+
+| 步骤 | 调用参数 | 行为 |
+|---|---|---|
+| 预检 | `dry_run=true`（默认） | 只解析，报告可导入几台、哪些不在资产库、哪些已有凭证、哪些行有问题 |
+| 写库 | `dry_run=false` + `confirm=true` | 逐台加密写库，返回每台的结果 |
+
+| 参数 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `source` | string | ✓ | 上传文件标识 `upload:xxxxxxxx`，或服务器上的文件路径 |
+| `sheet` | string | | xlsx 工作表名，缺省第一个 |
+| `ip_col` / `username_col` / `secret_col` | string | | 列名或 1 基列号，自动识别不出时指定 |
+| `port_col` / `protocol_col` / `note_col` | string | | 同上 |
+| `dry_run` | bool | | 默认 true（只预检） |
+| `overwrite` | bool | | 已有凭证是否覆盖，默认 false |
+| `confirm` | bool | | 写库必须显式 true |
+
+**列名自动识别**（大小写、空格、下划线都不敏感）：
+
+- IP：`ip` / `IP地址` / `地址` / `主机IP` / `设备地址` / `address`
+- 用户名：`用户名` / `用户` / `账号` / `账户` / `登录名` / `user` / `username` / `login`
+- 密码：`密码` / `口令` / `password` / `pwd` / `私钥` / `private_key` / `key`
+- 端口：`端口` / `port`；认证方式：`认证方式` / `协议` / `auth` / `type`；备注：`备注` / `note`
+
+**解析规则**（不静默丢数据）：
+
+- 单格标题行（如「凭证清单」）自动跳过，表头取"第一个至少两列有值的行"
+- 空行忽略；同一份表里 IP 重复只留第一条
+- 坏行（IP 不合法 / 用户名为空 / 密码为空 / 端口越界）**带行号报出来**，不进库
+- 值看起来像 `-----BEGIN …` 私钥的，按 `secret_type=key` 存，其余按密码
+
+**安全处理：**
+
+- 上传文件落在 `data/uploads/`，**导入成功后立即删除**；没导入的超过 24 小时启动时清理
+- 密码只经过内存，落库走同一套加密（DPAPI / 本地密钥）
+- 预览、摘要、模块返回的 `data` 里都不含明文密码（测试断言过）
+- 不在资产库的 IP 默认跳过，不凭空建资产；要入库先扫描
+- 每台写入都走 `credential_save` 同一张表、同一条 `credential_set` 留痕
+
 ### host_auth_check — 凭证登录校验（risk=high，destructive）
 
 用已登记的凭证对目标做**一次**真实登录校验（SMB），可只读列出共享。

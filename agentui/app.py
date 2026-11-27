@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import socket
 import sys
+import time
+import uuid
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
@@ -21,9 +24,12 @@ from secagent.core.registry import build_default_registry
 from . import agent, config
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+UPLOAD_DIR = PROJECT_ROOT / "data" / "uploads"
 
 app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="/static")
 app.config["JSON_AS_ASCII"] = False
+app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024  # 表格文件上限 4MB
 
 
 def _sse(payload: dict) -> str:
@@ -77,6 +83,45 @@ def set_config():
     return jsonify(config.public_view(config.load()))
 
 
+@app.errorhandler(413)
+def too_large(_exc):
+    return jsonify({"ok": False, "error": "文件太大（上限 4MB）"}), 413
+
+
+@app.post("/api/upload")
+def upload():
+    """接收凭证表格：解析预览后返回 upload id，导入由 credential_import 模块完成。"""
+    file = request.files.get("file")
+    if file is None or not file.filename:
+        return jsonify({"ok": False, "error": "没有收到文件"}), 400
+
+    name = Path(file.filename).name
+    suffix = Path(name).suffix.lower()
+    if suffix not in (".xlsx", ".xlsm", ".csv"):
+        return jsonify({"ok": False,
+                        "error": "只支持 .xlsx / .csv（老版 .xls 请另存为 .xlsx）"}), 400
+
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    uid = uuid.uuid4().hex[:8]
+    safe = re.sub(r"[^0-9A-Za-z\u4e00-\u9fff._-]+", "_", name)[:60] or f"table{suffix}"
+    dest = UPLOAD_DIR / f"{uid}__{safe}"
+    file.save(dest)
+
+    try:
+        from secagent.modules.credential_import import reader
+        info = reader.preview(dest)
+    except Exception as exc:  # noqa: BLE001
+        dest.unlink(missing_ok=True)
+        return jsonify({"ok": False, "error": f"表格解析失败：{exc}"}), 400
+
+    if not info.get("rows"):
+        dest.unlink(missing_ok=True)
+        return jsonify({"ok": False, "error": "表格里没有读到数据行"}), 400
+
+    return jsonify({"ok": True, "id": uid, "name": name,
+                    "size": dest.stat().st_size, **info})
+
+
 @app.post("/api/chat")
 def chat():
     body = request.get_json(silent=True) or {}
@@ -114,6 +159,19 @@ def _pick_port(host: str, port: int, tries: int = 10) -> int:
     return port
 
 
+def _cleanup_uploads(max_age_hours: float = 24.0) -> None:
+    """清掉超过一天没被导入的表格文件（里面有明文密码，不能长期留在磁盘上）。"""
+    if not UPLOAD_DIR.exists():
+        return
+    cutoff = time.time() - max_age_hours * 3600
+    for item in UPLOAD_DIR.iterdir():
+        try:
+            if item.is_file() and item.stat().st_mtime < cutoff:
+                item.unlink()
+        except OSError:
+            continue
+
+
 def main(argv: Optional[list] = None) -> int:
     parser = argparse.ArgumentParser(prog="agentui", description="SecAgent 对话界面")
     parser.add_argument("--host", default="127.0.0.1")
@@ -130,6 +188,7 @@ def main(argv: Optional[list] = None) -> int:
     port = _pick_port(args.host, args.port)
     if port != args.port:
         print(f"端口 {args.port} 已被占用（可能有旧服务没退干净），改用 {port}")
+    _cleanup_uploads()
     print(f"SecAgent 控制台已启动：http://{args.host}:{port}")
     print("按 Ctrl+C 停止")
     app.run(host=args.host, port=port, threaded=True,

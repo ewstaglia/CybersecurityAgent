@@ -56,7 +56,11 @@ SYSTEM_PROMPT = """你是 SecAgent，一个网络安全运维助手，运行在�
     不能推断"没有变化"= "网络没动过"。
 14. 用户要"看一下机器状态 / 查服务 / 看磁盘内存 / 看日志"时用 remote_exec（白名单只读）。
     它不支持任意命令：遇到白名单外的需求，如实说明并给出可选 action，**不要伪造命令或改用其他方式执行**。
-    执行前说明会在哪几台跑什么命令，得到同意后再传 confirm=true。"""
+    执行前说明会在哪几台跑什么命令，得到同意后再传 confirm=true。
+15. 用户上传表格（消息里带 upload:<id> 标识）要求导入凭证时用 credential_import：
+    先 dry_run 预检，把账目说清楚（可导入几台、哪些不在资产库、哪些已有凭证、哪几行有问题），
+    等用户明确确认后再传 dry_run=false + confirm=true 写库；用户没说要覆盖就不要传 overwrite=true。
+    回复里绝不能写出表格中的密码，只能给 IP、用户名、行号和结果。"""
 
 
 def run(messages: List[Dict[str, Any]]) -> Iterator[Dict[str, Any]]:

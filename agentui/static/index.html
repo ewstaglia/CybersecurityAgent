@@ -100,6 +100,23 @@
   .send:hover{background:#6cb2ff}
   .send:active{transform:translateY(1px)}
   .send:disabled{opacity:.35; cursor:not-allowed}
+  .attach{
+    height:38px; padding:0 11px; border-radius:11px; flex:0 0 auto;
+    border:1px solid var(--line); background:transparent; color:var(--muted);
+    font:inherit; font-size:13px; cursor:pointer;
+    transition:border-color .15s, color .15s;
+  }
+  .attach:hover{border-color:#3f6b9a; color:var(--text)}
+  .attach:disabled{opacity:.4; cursor:not-allowed}
+  .attach-bar{
+    display:flex; align-items:center; gap:8px; margin-bottom:8px;
+    padding:7px 11px; border:1px solid var(--line); border-radius:11px;
+    background:var(--panel-2); font-size:12.5px; color:var(--muted);
+  }
+  .attach-bar .nm{color:var(--text); max-width:46%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .attach-bar .x{margin-left:auto; border:0; background:transparent; color:var(--muted);
+    font-size:16px; line-height:1; cursor:pointer; padding:0 2px}
+  .attach-bar .x:hover{color:var(--text)}
 
   .empty{color:var(--muted); text-align:center; margin:80px 0}
   /* ---------- 弹窗通用 ---------- */
@@ -211,10 +228,18 @@
 
 <footer>
   <div class="wrap">
+    <div class="attach-bar" id="attachBar" hidden>
+      <span>凭证表</span>
+      <span class="nm" id="attachName"></span>
+      <span id="attachMeta"></span>
+      <button class="x" id="attachX" type="button" title="移除">×</button>
+    </div>
     <div class="composer">
-      <textarea id="input" rows="1" placeholder="说明你的需求，Enter 发送，Shift+Enter 换行"></textarea>
+      <button class="attach" id="btnAttach" type="button" title="上传凭证表格（xlsx / csv）">＋表</button>
+      <textarea id="input" rows="1" placeholder="说明你的需求，Enter 发送，Shift+Enter 换行；也可拖入凭证表格"></textarea>
       <button class="send" id="send" title="发送">发送</button>
     </div>
+    <input type="file" id="fileInput" accept=".xlsx,.xlsm,.csv" hidden>
   </div>
 </footer>
 
@@ -255,6 +280,58 @@ const $ = (id) => document.getElementById(id);
 const thread = $('thread'), mainEl = $('main'), inputEl = $('input'), sendBtn = $('send');
 let history = [];
 let busy = false;
+let attach = null;   // 待导入的凭证表：{id, name, rows, columns}
+
+/* ---------- 凭证表格上传 ---------- */
+const attachBar = $('attachBar'), attachName = $('attachName'), attachMeta = $('attachMeta');
+const fileInput = $('fileInput'), attachBtn = $('btnAttach');
+
+function renderAttach(){
+  if (!attach) { attachBar.hidden = true; return; }
+  const cols = ['ip', 'username', 'secret'].map(k => attach.columns?.[k]).filter(Boolean).join(' / ');
+  attachName.textContent = attach.name;
+  attachMeta.textContent = '· ' + attach.rows + ' 行' + (cols ? ' · ' + cols : ' · 列未识别');
+  attachBar.hidden = false;
+}
+
+function notice(text){
+  const el = document.createElement('div');
+  el.className = 'msg assistant';
+  el.innerHTML = '<div class="bubble"></div>';
+  thread.appendChild(el);
+  el.querySelector('.bubble').innerHTML = renderMarkdown('**提示**：' + text);
+  scrollDown();
+}
+
+async function uploadFile(file){
+  if (!file || busy) return;
+  const lower = file.name.toLowerCase();
+  if (!/\.(xlsx|xlsm|csv)$/.test(lower)) { notice('只支持 .xlsx / .csv 表格文件。'); return; }
+  attachName.textContent = file.name;
+  attachMeta.textContent = '· 解析中…';
+  attachBar.hidden = false;
+  attachBtn.disabled = true;
+  const fd = new FormData();
+  fd.append('file', file);
+  try {
+    const resp = await fetch('/api/upload', { method: 'POST', body: fd });
+    const info = await resp.json().catch(() => ({}));
+    if (!resp.ok || !info.ok) throw new Error(info.error || ('上传失败 ' + resp.status));
+    attach = info;
+    renderAttach();
+    const bad = (info.issues || []).length;
+    notice('已读取「' + info.name + '」：' + info.rows + ' 行，'
+         + info.usable + ' 行可导入' + (bad ? '，' + bad + ' 行有问题' : '')
+         + '。按 Enter 让我预检这份表。');
+  } catch (err) {
+    attach = null; attachBar.hidden = true;
+    notice('上传失败：' + err.message);
+  } finally {
+    attachBtn.disabled = false;
+    fileInput.value = '';
+  }
+}
+
 
 /* ---------- Markdown（表格/代码/列表/粗体/行内码） ---------- */
 const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -350,10 +427,25 @@ function paint(target, text){
 }
 
 async function send(text){
-  if (busy || !text.trim()) return;
+  if (busy) return;
+  const typed = (text || '').trim();
+  if (!typed && !attach) return;
+
+  let payload = typed;
+  let shown = typed;
+  if (attach) {
+    const cols = ['ip', 'username', 'secret'].map(k => attach.columns?.[k]).filter(Boolean).join('、');
+    const meta = '已上传凭证表格「' + attach.name + '」（文件标识 upload:' + attach.id
+      + '，共 ' + attach.rows + ' 行，列：' + (cols || '未识别') + '）。';
+    const ask = '请先做导入预检（dry_run），告诉我能导入几台、哪些不在资产库、哪些已有凭证、哪些行有问题；等我确认后再写库。';
+    payload = meta + ask + (typed ? '\n\n' + typed : '');
+    shown = '📄 ' + attach.name + '（' + attach.rows + ' 行）' + (typed ? '\n' + typed : '');
+  }
+
   busy = true; sendBtn.disabled = true;
-  addUser(text);
-  history.push({ role: 'user', content: text });
+  addUser(shown);
+  history.push({ role: 'user', content: payload });
+  attach = null; renderAttach();
   inputEl.value = ''; autoGrow();
 
   const turn = addTurn();
@@ -533,6 +625,15 @@ function autoGrow(){
 }
 
 sendBtn.onclick = () => send(inputEl.value);
+attachBtn.onclick = () => fileInput.click();
+fileInput.onchange = () => uploadFile(fileInput.files[0]);
+$('attachX').onclick = () => { attach = null; renderAttach(); };
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => {
+  e.preventDefault();
+  const file = e.dataTransfer?.files?.[0];
+  if (file) uploadFile(file);
+});
 inputEl.addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(inputEl.value); }
 });

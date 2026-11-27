@@ -11,6 +11,7 @@ from .asset_table import AssetTableModule
 from .auth_check import HostAuthCheckModule
 from .baseline import ConfigBaselineModule
 from .credential import CredentialModule
+from .credential_import import CredentialImportModule
 from .facts_refresh import FactsRefreshModule
 from .facts_view import FactsViewModule
 from .host_facts import HostFactsModule
@@ -25,6 +26,7 @@ def build_registry(db_path: Optional[str] = None) -> ModuleRegistry:
     registry.register(AssetTableModule(db_path).spec())
     registry.register(AssetDiffModule(db_path).spec())
     registry.register(CredentialModule(db_path).spec())
+    registry.register(CredentialImportModule(db_path).spec())
     registry.register(HostAuthCheckModule(db_path).spec())
     registry.register(HostFactsModule(db_path).spec())
     registry.register(FactsRefreshModule(db_path).spec())
@@ -36,5 +38,6 @@ def build_registry(db_path: Optional[str] = None) -> ModuleRegistry:
 
 __all__ = ["build_registry", "LanScanModule", "AssetQueryModule",
            "AssetTableModule", "AssetDiffModule", "CredentialModule",
-           "HostAuthCheckModule", "HostFactsModule", "FactsRefreshModule",
-           "FactsViewModule", "ConfigBaselineModule", "RemoteExecModule"]
+           "CredentialImportModule", "HostAuthCheckModule", "HostFactsModule",
+           "FactsRefreshModule", "FactsViewModule", "ConfigBaselineModule",
+           "RemoteExecModule"]
