@@ -108,7 +108,9 @@
   }
   .attach:hover{border-color:#3f6b9a; color:var(--text)}
   .attach:disabled{opacity:.4; cursor:not-allowed}
-  .attach-bar{
+  /* 默认不占位：只有拿到文件（去掉 hidden）后才显示 */
+  .attach-bar{display:none}
+  .attach-bar:not([hidden]){
     display:flex; align-items:center; gap:8px; margin-bottom:8px;
     padding:7px 11px; border:1px solid var(--line); border-radius:11px;
     background:var(--panel-2); font-size:12.5px; color:var(--muted);
