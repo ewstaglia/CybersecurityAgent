@@ -108,17 +108,19 @@
   }
   .attach:hover{border-color:#3f6b9a; color:var(--text)}
   .attach:disabled{opacity:.4; cursor:not-allowed}
-  /* 默认不占位：只有拿到文件（去掉 hidden）后才显示 */
-  .attach-bar{display:none}
-  .attach-bar:not([hidden]){
-    display:flex; align-items:center; gap:8px; margin-bottom:8px;
-    padding:7px 11px; border:1px solid var(--line); border-radius:11px;
-    background:var(--panel-2); font-size:12.5px; color:var(--muted);
+  /* 附件小标签：贴在输入框里，默认不占位 */
+  .chip{display:none}
+  .chip:not([hidden]){
+    display:inline-flex; align-items:center; gap:3px; align-self:flex-end;
+    margin-bottom:5px; padding:3px 4px 3px 9px; max-width:200px;
+    border:1px solid var(--line); border-radius:999px;
+    background:var(--panel); color:var(--text);
+    font-size:12px; line-height:1.4; white-space:nowrap; flex:0 0 auto;
   }
-  .attach-bar .nm{color:var(--text); max-width:46%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-  .attach-bar .x{margin-left:auto; border:0; background:transparent; color:var(--muted);
-    font-size:16px; line-height:1; cursor:pointer; padding:0 2px}
-  .attach-bar .x:hover{color:var(--text)}
+  .chip .nm{overflow:hidden; text-overflow:ellipsis; max-width:158px}
+  .chip .x{margin-left:1px; border:0; background:transparent; color:var(--muted);
+    font-size:14px; line-height:1; cursor:pointer; padding:0 2px}
+  .chip .x:hover{color:var(--text)}
 
   .empty{color:var(--muted); text-align:center; margin:80px 0}
   /* ---------- 弹窗通用 ---------- */
@@ -230,14 +232,9 @@
 
 <footer>
   <div class="wrap">
-    <div class="attach-bar" id="attachBar" hidden>
-      <span>凭证表</span>
-      <span class="nm" id="attachName"></span>
-      <span id="attachMeta"></span>
-      <button class="x" id="attachX" type="button" title="移除">×</button>
-    </div>
     <div class="composer">
-      <button class="attach" id="btnAttach" type="button" title="上传凭证表格（xlsx / csv）">＋表</button>
+      <button class="attach" id="btnAttach" type="button" title="上传凭证表格（xlsx / csv）">＋</button>
+      <span class="chip" id="attachChip" hidden></span>
       <textarea id="input" rows="1" placeholder="说明你的需求，Enter 发送，Shift+Enter 换行；也可拖入凭证表格"></textarea>
       <button class="send" id="send" title="发送">发送</button>
     </div>
@@ -285,15 +282,20 @@ let busy = false;
 let attach = null;   // 待导入的凭证表：{id, name, rows, columns}
 
 /* ---------- 凭证表格上传 ---------- */
-const attachBar = $('attachBar'), attachName = $('attachName'), attachMeta = $('attachMeta');
+const attachChip = $('attachChip');
 const fileInput = $('fileInput'), attachBtn = $('btnAttach');
 
 function renderAttach(){
-  if (!attach) { attachBar.hidden = true; return; }
-  const cols = ['ip', 'username', 'secret'].map(k => attach.columns?.[k]).filter(Boolean).join(' / ');
-  attachName.textContent = attach.name;
-  attachMeta.textContent = '· ' + attach.rows + ' 行' + (cols ? ' · ' + cols : ' · 列未识别');
-  attachBar.hidden = false;
+  if (!attach) { attachChip.hidden = true; attachChip.innerHTML = ''; return; }
+  const raw = attach.name || '';
+  const nm = raw.length > 18 ? raw.slice(0, 17) + '…' : raw;
+  attachChip.innerHTML = '<span class="nm"></span><button class="x" type="button" title="移除">×</button>';
+  attachChip.querySelector('.nm').textContent = '📎 ' + nm + (attach.id ? '' : ' · 解析中…');
+  attachChip.querySelector('.x').onclick = (e) => {
+    e.stopPropagation(); attach = null; renderAttach();
+  };
+  attachChip.title = attach.name + (attach.id ? ' · ' + attach.rows + ' 行' : '');
+  attachChip.hidden = false;
 }
 
 function notice(text){
@@ -309,9 +311,8 @@ async function uploadFile(file){
   if (!file || busy) return;
   const lower = file.name.toLowerCase();
   if (!/\.(xlsx|xlsm|csv)$/.test(lower)) { notice('只支持 .xlsx / .csv 表格文件。'); return; }
-  attachName.textContent = file.name;
-  attachMeta.textContent = '· 解析中…';
-  attachBar.hidden = false;
+  attach = { id: null, name: file.name, rows: 0, columns: null };
+  renderAttach();
   attachBtn.disabled = true;
   const fd = new FormData();
   fd.append('file', file);
@@ -326,7 +327,7 @@ async function uploadFile(file){
          + info.usable + ' 行可导入' + (bad ? '，' + bad + ' 行有问题' : '')
          + '。按 Enter 让我预检这份表。');
   } catch (err) {
-    attach = null; attachBar.hidden = true;
+    attach = null; renderAttach();
     notice('上传失败：' + err.message);
   } finally {
     attachBtn.disabled = false;
@@ -432,6 +433,7 @@ async function send(text){
   if (busy) return;
   const typed = (text || '').trim();
   if (!typed && !attach) return;
+  if (attach && !attach.id) return;   // 表格还在解析，先别发
 
   let payload = typed;
   let shown = typed;
@@ -618,6 +620,7 @@ $('btnClear').onclick = async () => {
 $('btnReset').onclick = () => {
   if (busy) return;
   history = [];
+  attach = null; renderAttach();
   thread.innerHTML = '<div class="empty" id="empty">用自然语言下达运维指令</div>';
 };
 function autoGrow(){
@@ -629,7 +632,6 @@ function autoGrow(){
 sendBtn.onclick = () => send(inputEl.value);
 attachBtn.onclick = () => fileInput.click();
 fileInput.onchange = () => uploadFile(fileInput.files[0]);
-$('attachX').onclick = () => { attach = null; renderAttach(); };
 document.addEventListener('dragover', e => e.preventDefault());
 document.addEventListener('drop', e => {
   e.preventDefault();
