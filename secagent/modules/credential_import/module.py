@@ -73,6 +73,12 @@ class CredentialImportModule:
             destructive=True,
             tags=["credential", "import", "batch", "secret"],
             keywords=["导入", "上传", "表格", "批量", "凭证"],
+            title_en="Bulk import credentials",
+            description_en=(
+                "Imports credentials from an uploaded xlsx/csv sheet: validates rows, pre-checks against "
+                "the inventory (dry-run by default) and writes only after explicit confirmation."
+            ),
+            keywords_en=["import", "upload", "spreadsheet", "bulk", "credentials"],
             examples=["导入我上传的凭证表",
                       "把这个表格里的账号密码批量登记进去"],
             category="凭证与登录",

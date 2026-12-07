@@ -89,6 +89,12 @@ class AssetDiffModule:
             destructive=False,
             tags=["diff", "change", "readonly"],
             keywords=["变化", "变更", "对比", "差异", "新增", "掉线"],
+            title_en="Asset change report",
+            description_en=(
+                "Compares inventory snapshots over a time window: new/offline/recovered hosts, port "
+                "open/close, disk and reboot changes, baseline deltas. Read-only."
+            ),
+            keywords_en=["change", "diff", "compare", "new", "offline"],
             examples=["最近 24 小时网络里有什么变化", "192.168.8.35 相比上次有什么变化"],
             category="资产查询",
         )

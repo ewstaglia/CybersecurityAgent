@@ -64,6 +64,12 @@ class AssetQueryModule:
             destructive=False,
             tags=["asset", "query", "readonly"],
             keywords=["查询", "筛选", "数量", "设备类型", "端口", "关键字"],
+            title_en="Asset query",
+            description_en=(
+                "Queries the local SQLite inventory by device type, port or keyword and returns "
+                "IP, hostname, type, open ports and history. Read-only: no scan, no connection."
+            ),
+            keywords_en=["query", "filter", "count", "device type", "port", "keyword"],
             examples=["台账里有多少台 Web 服务器", "哪几台开了 3389 端口", "找出所有数据库服务器"],
             category="资产查询",
         )

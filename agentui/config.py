@@ -18,6 +18,7 @@ DEFAULTS: Dict[str, Any] = {
     "base_url": "https://api.deepseek.com/v1",
     "model": "deepseek-chat",
     "api_key": "",
+    "lang": "zh",
 }
 
 _ENV_KEYS = ("SECAGENT_API_KEY", "DEEPSEEK_API_KEY", "OPENAI_API_KEY", "DASHSCOPE_API_KEY")
@@ -56,7 +57,7 @@ def save(patch: Dict[str, Any]) -> Dict[str, Any]:
             data.update(json.loads(CONFIG_PATH.read_text(encoding="utf-8")))
         except (OSError, json.JSONDecodeError):
             pass
-    for key in ("base_url", "model", "api_key"):
+    for key in ("base_url", "model", "api_key", "lang"):
         if key in patch and patch[key] is not None:
             data[key] = str(patch[key]).strip()
     CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -73,4 +74,5 @@ def public_view(cfg: Dict[str, Any]) -> Dict[str, Any]:
         "has_key": bool(key),
         "key_hint": f"{key[:3]}…{key[-4:]}" if len(key) > 8 else "",
         "mode": "llm" if key else "rule",
+        "lang": cfg.get("lang") or "zh",
     }

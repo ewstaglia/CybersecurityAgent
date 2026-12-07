@@ -120,6 +120,12 @@ class AssetTableModule:
             destructive=False,
             tags=["asset", "report", "readonly"],
             keywords=["台账", "表格", "资产清单", "全部资产"],
+            title_en="Asset inventory table",
+            description_en=(
+                "Renders the whole inventory as one Markdown table (hosts with names first, then by "
+                "type), with the data timestamp and staleness note. Read-only."
+            ),
+            keywords_en=["inventory", "table", "asset list", "all assets"],
             examples=["把资产台账完整展示出来", "给我看全部资产的表格", "现在台账里都有些什么"],
             category="资产查询",
         )

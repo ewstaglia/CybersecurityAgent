@@ -68,6 +68,12 @@ class FactsViewModule:
             destructive=False,
             tags=["facts", "report", "readonly"],
             keywords=["详情", "配置信息", "快照"],
+            title_en="Read facts snapshot",
+            description_en=(
+                "Reads the latest stored snapshot for one host from SQLite, with collection time and "
+                "staleness. Read-only: never logs in."
+            ),
+            keywords_en=["details", "snapshot", "config info"],
             examples=["看看 192.168.8.35 的详细信息", "这台设备上次采集到的配置是什么"],
             category="配置详情",
         )

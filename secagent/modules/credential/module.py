@@ -64,6 +64,12 @@ class CredentialModule:
             destructive=False,
             tags=["credential", "auth", "secret"],
             keywords=["凭证", "密码", "账号", "凭据", "私钥"],
+            title_en="Save device credential",
+            description_en=(
+                "Stores one credential (SSH / RDP / web) for a host in the local encrypted store; "
+                "secrets are never echoed back."
+            ),
+            keywords_en=["credential", "password", "account", "secret", "private key"],
             examples=["给 192.168.8.10 存一下登录凭证，用户名 root",
                       "把这台设备的 SSH 账号密码存起来"],
             category="凭证与登录",

@@ -147,6 +147,14 @@
   .row button.primary{background:var(--accent); border-color:var(--accent); color:#06121f; font-weight:600}
   .row button.link{margin-right:auto; background:none; border-color:transparent; color:var(--muted)}
   .row button.link:hover{color:var(--text)}
+  /* 语言切换 */
+  .seg{display:inline-flex; border:1px solid var(--line); border-radius:9px; overflow:hidden; background:var(--panel-2)}
+  .seg button{
+    font:inherit; font-size:12.5px; padding:7px 18px; border:0; cursor:pointer;
+    background:transparent; color:var(--muted); transition:background .15s, color .15s;
+  }
+  .seg button:hover{color:var(--text)}
+  .seg button.active{background:rgba(78,161,255,.16); color:var(--text)}
 
   /* ---------- 模块面板 ---------- */
   dialog.mod-dialog{
@@ -219,58 +227,63 @@
 <header>
   <div class="brand"><i></i>SecAgent</div>
   <div class="spacer"></div>
-  <button class="icon" id="btnModules" title="模块与指令（Ctrl+K）">模块</button>
-  <button class="icon" id="btnReset" title="新会话">＋</button>
-  <button class="icon" id="btnSettings" title="设置">⚙</button>
+  <button class="icon" id="btnModules" data-i18n="modules" data-i18n-title="modulesTip">模块</button>
+  <button class="icon" id="btnReset" data-i18n-title="newChat">＋</button>
+  <button class="icon" id="btnSettings" data-i18n-title="settings">⚙</button>
 </header>
 
 <main id="main">
   <div class="wrap" id="thread">
-    <div class="empty" id="empty">用自然语言下达运维指令</div>
+    <div class="empty" id="empty" data-i18n="empty">用自然语言下达运维指令</div>
   </div>
 </main>
 
 <footer>
   <div class="wrap">
     <div class="composer">
-      <button class="attach" id="btnAttach" type="button" title="上传凭证表格（xlsx / csv）">＋</button>
+      <button class="attach" id="btnAttach" type="button" data-i18n-title="attachTip">＋</button>
       <span class="chip" id="attachChip" hidden></span>
-      <textarea id="input" rows="1" placeholder="说明你的需求，Enter 发送，Shift+Enter 换行；也可拖入凭证表格"></textarea>
-      <button class="send" id="send" title="发送">发送</button>
+      <textarea id="input" rows="1" data-i18n-ph="placeholder" placeholder="说明你的需求，Enter 发送，Shift+Enter 换行；也可拖入凭证表格"></textarea>
+      <button class="send" id="send" data-i18n="send" data-i18n-title="sendTip">发送</button>
     </div>
     <input type="file" id="fileInput" accept=".xlsx,.xlsm,.csv" hidden>
   </div>
 </footer>
 
 <dialog id="dlg">
-  <h3>设置</h3>
+  <h3 data-i18n="settingsTitle">设置</h3>
   <p class="sub" id="dlgMode">当前：检测中…</p>
-  <label for="fBase">接口地址</label>
+  <label for="fBase" data-i18n="base">接口地址</label>
   <input id="fBase" placeholder="https://api.deepseek.com/v1">
-  <label for="fModel">模型名</label>
+  <label for="fModel" data-i18n="model">模型名</label>
   <input id="fModel" placeholder="deepseek-chat">
-  <label for="fKey">API Key</label>
+  <label for="fKey" data-i18n="apiKey">API Key</label>
   <input id="fKey" type="password" placeholder="sk-…">
+  <label data-i18n="language">语言</label>
+  <div class="seg" id="langSeg">
+    <button type="button" data-lang="zh">中文</button>
+    <button type="button" data-lang="en">English</button>
+  </div>
   <div class="row">
-    <button class="link" id="btnClear">清除 Key</button>
-    <button id="btnCancel">取消</button>
-    <button class="primary" id="btnSave">保存</button>
+    <button class="link" id="btnClear" data-i18n="clearKey">清除 Key</button>
+    <button id="btnCancel" data-i18n="cancel">取消</button>
+    <button class="primary" id="btnSave" data-i18n="save">保存</button>
   </div>
 </dialog>
 
 <dialog id="modDlg" class="mod-dialog">
   <div class="dlg-title">
-    <h3>模块与指令</h3>
+    <h3 data-i18n="modTitle">模块与指令</h3>
     <span class="count" id="modCount"></span>
-    <button class="x" id="modX" title="关闭">×</button>
+    <button class="x" id="modX" data-i18n-title="close">×</button>
   </div>
   <div class="mod-search">
-    <input id="modQuery" type="search" placeholder="搜索：设备、端口、密码、配置…" autocomplete="off">
+    <input id="modQuery" type="search" data-i18n-ph="modSearchPh" placeholder="搜索：设备、端口、密码、配置…" autocomplete="off">
   </div>
   <div class="cats" id="modCats"></div>
   <div class="mods" id="modList"></div>
   <div class="row">
-    <button id="modClose">关闭</button>
+    <button id="modClose" data-i18n="close">关闭</button>
   </div>
 </dialog>
 
@@ -281,6 +294,100 @@ let history = [];
 let busy = false;
 let attach = null;   // 待导入的凭证表：{id, name, rows, columns}
 
+/* ---------- 语言 ---------- */
+const I18N = {
+  zh: {
+    modules: '模块', modulesTip: '模块与指令（Ctrl+K）', newChat: '新会话', settings: '设置',
+    empty: '用自然语言下达运维指令',
+    placeholder: '说明你的需求，Enter 发送，Shift+Enter 换行；也可拖入凭证表格',
+    attachTip: '上传凭证表格（xlsx / csv）', send: '发送', sendTip: '发送',
+    parsing: '解析中…', remove: '移除',
+    onlyTable: '只支持 .xlsx / .csv 表格文件。',
+    readOk: (n, rows, usable, bad) => `已读取「${n}」：${rows} 行，${usable} 行可导入`
+      + (bad ? `，${bad} 行有问题` : '') + '。按 Enter 让我预检这份表。',
+    uploadFail: '上传失败：', noticePrefix: '**提示**：',
+    calling: '调用 ', done: '已完成 ', fail: '失败 ',
+    errLabel: '**错误**：', crashLabel: '**出错**：', noContent: '（没有返回内容）',
+    settingsTitle: '设置', modeLLM: '当前：大模型模式', modeRule: '当前：规则模式（未配置 Key）',
+    modeLoading: '当前：检测中…',
+    base: '接口地址', model: '模型名', apiKey: 'API Key',
+    keySaved: (h) => `已保存 ${h}（留空不修改）`, clearKey: '清除 Key',
+    cancel: '取消', save: '保存', language: '语言',
+    modTitle: '模块与指令', modSearchPh: '搜索：设备、端口、密码、配置…', close: '关闭',
+    all: '全部', loading: '加载中…', noMatch: '没有匹配的指令，换个关键词试试',
+    modCount: (m, k) => `${m} 个模块 · ${k} 个关键词`,
+    readonly: '只读', confirm: '需确认', other: '其他', loadFail: '加载失败：',
+  },
+  en: {
+    modules: 'Modules', modulesTip: 'Modules & commands (Ctrl+K)', newChat: 'New chat', settings: 'Settings',
+    empty: 'Describe an ops task in plain language',
+    placeholder: 'Describe what you need — Enter to send, Shift+Enter for a new line; drop a credential sheet too',
+    attachTip: 'Upload credential sheet (xlsx / csv)', send: 'Send', sendTip: 'Send',
+    parsing: 'parsing…', remove: 'Remove',
+    onlyTable: 'Only .xlsx / .csv sheets are supported.',
+    readOk: (n, rows, usable, bad) => `Read “${n}”: ${rows} rows, ${usable} importable`
+      + (bad ? `, ${bad} with issues` : '') + '. Press Enter and I will pre-check this sheet.',
+    uploadFail: 'Upload failed: ', noticePrefix: '**Note**: ',
+    calling: 'Calling ', done: 'Done ', fail: 'Failed ',
+    errLabel: '**Error**: ', crashLabel: '**Request failed**: ', noContent: '(no response)',
+    settingsTitle: 'Settings', modeLLM: 'Mode: LLM', modeRule: 'Mode: rule-based (no API key)',
+    modeLoading: 'Mode: checking…',
+    base: 'API base URL', model: 'Model', apiKey: 'API Key',
+    keySaved: (h) => `Saved ${h} (leave blank to keep)`, clearKey: 'Clear key',
+    cancel: 'Cancel', save: 'Save', language: 'Language',
+    modTitle: 'Modules & commands', modSearchPh: 'Search: device, port, password, config…', close: 'Close',
+    all: 'All', loading: 'Loading…', noMatch: 'No matching command. Try another keyword.',
+    modCount: (m, k) => `${m} modules · ${k} keywords`,
+    readonly: 'Read-only', confirm: 'Needs confirm', other: 'Other', loadFail: 'Failed to load: ',
+  },
+};
+const CATS_EN = {
+  '资产查询': 'Asset queries', '凭证与登录': 'Credentials', '配置详情': 'Facts & config',
+  '安全评估': 'Security', '资产发现': 'Discovery', '合同': 'Contracts',
+};
+let LANG = 'zh';
+let lastMode = '';
+
+function t(key, ...args){
+  const dict = I18N[LANG] || I18N.zh;
+  const val = (dict[key] !== undefined) ? dict[key] : I18N.zh[key];
+  return (typeof val === 'function') ? val(...args) : (val === undefined ? key : val);
+}
+function catName(c){
+  if (LANG !== 'en' || !c) return c;
+  return CATS_EN[c] || c;
+}
+function modeText(){
+  if (!lastMode) return t('modeLoading');
+  return lastMode === 'llm' ? t('modeLLM') : t('modeRule');
+}
+
+function applyLang(){
+  document.documentElement.lang = (LANG === 'en') ? 'en' : 'zh-CN';
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
+  document.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = t(el.dataset.i18nTitle); });
+  const empty = $('empty');
+  if (empty) empty.textContent = t('empty');
+  $('dlgMode').textContent = modeText();
+  document.querySelectorAll('#langSeg button').forEach(b => {
+    b.classList.toggle('active', b.dataset.lang === LANG);
+  });
+  if (typeof MODS !== 'undefined' && MODS.length) { renderCats(); renderMods(); }
+  if (attach) renderAttach();
+}
+
+function setLang(lang){
+  LANG = (lang === 'en') ? 'en' : 'zh';
+  try { localStorage.setItem('secagent.lang', LANG); } catch (e) { /* 隐私模式忽略 */ }
+  fetch('/api/config', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ lang: LANG }),
+  }).catch(() => { /* 后端不可达时仅前端生效 */ });
+  applyLang();
+}
+
+
 /* ---------- 凭证表格上传 ---------- */
 const attachChip = $('attachChip');
 const fileInput = $('fileInput'), attachBtn = $('btnAttach');
@@ -289,9 +396,12 @@ function renderAttach(){
   if (!attach) { attachChip.hidden = true; attachChip.innerHTML = ''; return; }
   const raw = attach.name || '';
   const nm = raw.length > 18 ? raw.slice(0, 17) + '…' : raw;
-  attachChip.innerHTML = '<span class="nm"></span><button class="x" type="button" title="移除">×</button>';
-  attachChip.querySelector('.nm').textContent = '📎 ' + nm + (attach.id ? '' : ' · 解析中…');
-  attachChip.querySelector('.x').onclick = (e) => {
+  attachChip.innerHTML = '<span class="nm"></span><button class="x" type="button"></button>';
+  attachChip.querySelector('.nm').textContent = '📎 ' + nm + (attach.id ? '' : ' · ' + t('parsing'));
+  const xBtn = attachChip.querySelector('.x');
+  xBtn.textContent = '×';
+  xBtn.title = t('remove');
+  xBtn.onclick = (e) => {
     e.stopPropagation(); attach = null; renderAttach();
   };
   attachChip.title = attach.name + (attach.id ? ' · ' + attach.rows + ' 行' : '');
@@ -303,14 +413,14 @@ function notice(text){
   el.className = 'msg assistant';
   el.innerHTML = '<div class="bubble"></div>';
   thread.appendChild(el);
-  el.querySelector('.bubble').innerHTML = renderMarkdown('**提示**：' + text);
+  el.querySelector('.bubble').innerHTML = renderMarkdown(t('noticePrefix') + text);
   scrollDown();
 }
 
 async function uploadFile(file){
   if (!file || busy) return;
   const lower = file.name.toLowerCase();
-  if (!/\.(xlsx|xlsm|csv)$/.test(lower)) { notice('只支持 .xlsx / .csv 表格文件。'); return; }
+  if (!/\.(xlsx|xlsm|csv)$/.test(lower)) { notice(t('onlyTable')); return; }
   attach = { id: null, name: file.name, rows: 0, columns: null };
   renderAttach();
   attachBtn.disabled = true;
@@ -319,16 +429,14 @@ async function uploadFile(file){
   try {
     const resp = await fetch('/api/upload', { method: 'POST', body: fd });
     const info = await resp.json().catch(() => ({}));
-    if (!resp.ok || !info.ok) throw new Error(info.error || ('上传失败 ' + resp.status));
+    if (!resp.ok || !info.ok) throw new Error(info.error || (LANG === 'en' ? 'HTTP ' : '上传失败 ') + resp.status);
     attach = info;
     renderAttach();
     const bad = (info.issues || []).length;
-    notice('已读取「' + info.name + '」：' + info.rows + ' 行，'
-         + info.usable + ' 行可导入' + (bad ? '，' + bad + ' 行有问题' : '')
-         + '。按 Enter 让我预检这份表。');
+    notice(t('readOk', info.name, info.rows, info.usable, bad));
   } catch (err) {
     attach = null; renderAttach();
-    notice('上传失败：' + err.message);
+    notice(t('uploadFail') + err.message);
   } finally {
     attachBtn.disabled = false;
     fileInput.value = '';
@@ -409,7 +517,7 @@ function addTurn(){
 function addAct(turn, name){
   const el = document.createElement('div');
   el.className = 'act';
-  el.innerHTML = '<span class="dot"></span><span class="txt">调用 ' + esc(name) + '…</span>';
+  el.innerHTML = '<span class="dot"></span><span class="txt">' + t('calling') + esc(name) + '…</span>';
   turn.acts.appendChild(el); scrollDown();
   return el;
 }
@@ -418,7 +526,7 @@ function endAct(el, ev){
   const ok = ev.status === 'success' || ev.status === 'partial';
   el.className = 'act ' + (ok ? 'done' : 'fail');
   const secs = ev.duration_ms ? (ev.duration_ms / 1000).toFixed(1) + 's' : '';
-  el.querySelector('.txt').textContent = (ok ? '已完成 ' : '失败 ') + ev.name + (secs ? ' · ' + secs : '');
+  el.querySelector('.txt').textContent = (ok ? t('done') : t('fail')) + ev.name + (secs ? ' · ' + secs : '');
   scrollDown();
 }
 
@@ -464,7 +572,7 @@ async function send(text){
     } else if (ev.type === 'tool_result') {
       if (lastAct) { endAct(lastAct, ev); lastAct = null; }
     } else if (ev.type === 'error') {
-      answer += (answer ? '\n\n' : '') + '**错误**：' + ev.message;
+      answer += (answer ? '\n\n' : '') + t('errLabel') + ev.message;
       paint(turn.bubble, answer);
     }
   };
@@ -472,9 +580,9 @@ async function send(text){
   try {
     const resp = await fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: history })
+      body: JSON.stringify({ messages: history, lang: LANG })
     });
-    if (!resp.ok || !resp.body) throw new Error('接口返回 ' + resp.status);
+    if (!resp.ok || !resp.body) throw new Error((LANG === 'en' ? 'HTTP ' : '接口返回 ') + resp.status);
     const reader = resp.body.getReader(), dec = new TextDecoder();
     let buf = '';
     while (true) {
@@ -490,11 +598,11 @@ async function send(text){
       }
     }
   } catch (err) {
-    answer += (answer ? '\n\n' : '') + '**出错**：' + err.message;
+    answer += (answer ? '\n\n' : '') + t('crashLabel') + err.message;
     paint(turn.bubble, answer);
   } finally {
     if (answer.trim()) history.push({ role: 'assistant', content: answer });
-    if (!answer.trim() && !turn.acts.children.length) turn.bubble.innerHTML = '<p>（没有返回内容）</p>';
+    if (!answer.trim() && !turn.acts.children.length) turn.bubble.innerHTML = '<p>' + esc(t('noContent')) + '</p>';
     busy = false; sendBtn.disabled = false; inputEl.focus();
   }
 }
@@ -525,7 +633,7 @@ function renderCats(){
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'cat' + (c === modCat ? ' active' : '');
-    b.textContent = c;
+    b.textContent = (c === '全部') ? t('all') : catName(c);
     b.onclick = () => { modCat = c; renderCats(); renderMods(); };
     box.appendChild(b);
   });
@@ -534,47 +642,58 @@ function renderCats(){
 function matchMod(m, q){
   if (!q) return true;
   const hay = [m.title, m.name, m.description, m.category,
-               ...(m.keywords || [])].join(' ').toLowerCase();
+               m.title_en, m.description_en,
+               ...(m.keywords || []), ...(m.keywords_en || [])].join(' ').toLowerCase();
   return hay.includes(q);
+}
+
+function modText(m){
+  const en = LANG === 'en';
+  return {
+    title: (en && m.title_en) || m.title,
+    desc : (en && m.description_en) || m.description,
+    kws  : (en && (m.keywords_en || []).length) ? m.keywords_en : (m.keywords || []),
+  };
 }
 
 function renderMods(){
   const q = modQuery.trim().toLowerCase();
   const list = MODS.filter(m => (modCat === '全部' || m.category === modCat) && matchMod(m, q));
-  const kwCount = MODS.reduce((n, m) => n + (m.keywords || []).length, 0);
-  $('modCount').textContent = `${MODS.length} 个模块 · ${kwCount} 个关键词`;
+  const kwCount = MODS.reduce((n, m) => n + modText(m).kws.length, 0);
+  $('modCount').textContent = t('modCount', MODS.length, kwCount);
 
   const box = $('modList');
   box.innerHTML = '';
   if (!list.length) {
-    box.innerHTML = '<div class="no-match">没有匹配的指令，换个关键词试试</div>';
+    box.innerHTML = '<div class="no-match">' + esc(t('noMatch')) + '</div>';
     return;
   }
   list.forEach(m => {
+    const txt = modText(m);
     const el = document.createElement('div');
     el.className = 'mod';
     el.innerHTML =
       '<div class="mod-h">' +
-        '<span class="mod-cat">' + esc(m.category || '其他') + '</span>' +
-        '<span class="mod-name">' + esc(m.title) + '</span>' +
-        '<span class="mod-tag">' + (m.destructive ? '需确认' : '只读') + '</span>' +
+        '<span class="mod-cat">' + esc(catName(m.category) || t('other')) + '</span>' +
+        '<span class="mod-name">' + esc(txt.title) + '</span>' +
+        '<span class="mod-tag">' + (m.destructive ? t('confirm') : t('readonly')) + '</span>' +
       '</div>' +
-      '<div class="mod-d">' + esc(m.description) + '</div><div class="kws"></div>';
+      '<div class="mod-d">' + esc(txt.desc) + '</div><div class="kws"></div>';
     const kws = el.querySelector('.kws');
-    (m.keywords || []).forEach(k => kws.appendChild(makeChip(k, 'kw')));
+    txt.kws.forEach(k => kws.appendChild(makeChip(k, 'kw')));
     box.appendChild(el);
   });
 }
 
 function openModules(){
   $('modQuery').value = ''; modQuery = ''; modCat = '全部';
-  $('modList').innerHTML = '<div class="no-match">加载中…</div>';
+  $('modList').innerHTML = '<div class="no-match">' + esc(t('loading')) + '</div>';
   $('modCats').innerHTML = '';
   $('modDlg').showModal();
   fetch('/api/modules').then(r => r.json()).then(d => {
     MODS = d.specs || [];
     renderCats(); renderMods(); $('modQuery').focus();
-  }).catch(e => { $('modList').innerHTML = '<div class="no-match">加载失败：' + esc(e.message) + '</div>'; });
+  }).catch(e => { $('modList').innerHTML = '<div class="no-match">' + esc(t('loadFail') + e.message) + '</div>'; });
 }
 
 $('btnModules').onclick = openModules;
@@ -597,8 +716,9 @@ async function loadConfig(){
     const cfg = await (await fetch('/api/config')).json();
     $('fBase').value = cfg.base_url || '';
     $('fModel').value = cfg.model || '';
-    $('fKey').placeholder = cfg.has_key ? '已保存 ' + cfg.key_hint + '（留空不修改）' : 'sk-…';
-    $('dlgMode').textContent = '当前：' + (cfg.mode === 'llm' ? '大模型模式' : '规则模式（未配置 Key）');
+    $('fKey').placeholder = cfg.has_key ? t('keySaved', cfg.key_hint) : 'sk-…';
+    lastMode = cfg.mode || '';
+    $('dlgMode').textContent = modeText();
   } catch (e) { /* 忽略 */ }
 }
 
@@ -621,8 +741,20 @@ $('btnReset').onclick = () => {
   if (busy) return;
   history = [];
   attach = null; renderAttach();
-  thread.innerHTML = '<div class="empty" id="empty">用自然语言下达运维指令</div>';
+  thread.innerHTML = '<div class="empty" id="empty">' + esc(t('empty')) + '</div>';
 };
+document.querySelectorAll('#langSeg button').forEach(b => {
+  b.onclick = () => setLang(b.dataset.lang);
+});
+(async function initLang(){
+  let saved = '';
+  try { saved = localStorage.getItem('secagent.lang') || ''; } catch (e) { /* 忽略 */ }
+  if (!saved) {
+    try { const cfg = await (await fetch('/api/config')).json(); saved = cfg.lang || ''; } catch (e) { /* 忽略 */ }
+  }
+  LANG = (saved === 'en') ? 'en' : 'zh';
+  applyLang();
+})();
 function autoGrow(){
   inputEl.style.height = 'auto';
   const h = Math.min(180, inputEl.scrollHeight);

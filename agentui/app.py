@@ -66,7 +66,9 @@ def modules():
         "specs": [{"name": s.name, "title": s.title, "risk": s.risk,
                    "destructive": s.destructive, "description": s.description,
                    "keywords": s.keywords, "examples": s.examples,
-                   "category": s.category, "tags": s.tags}
+                   "category": s.category, "tags": s.tags,
+                   "title_en": s.title_en, "description_en": s.description_en,
+                   "keywords_en": s.keywords_en}
                   for s in registry.specs()],
     })
 
@@ -126,10 +128,11 @@ def upload():
 def chat():
     body = request.get_json(silent=True) or {}
     messages = body.get("messages") or []
+    lang = "en" if str(body.get("lang") or "").lower().startswith("en") else "zh"
 
     def stream() -> Iterator[str]:
         try:
-            for event in agent.run(messages):
+            for event in agent.run(messages, lang=lang):
                 yield _sse(event)
         except GeneratorExit:
             return

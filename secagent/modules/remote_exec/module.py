@@ -134,6 +134,13 @@ class RemoteExecModule:
             destructive=True,
             tags=["exec", "ops", "ssh"],
             keywords=["执行命令", "服务状态", "磁盘", "内存", "进程", "日志"],
+            title_en="Read-only remote exec",
+            description_en=(
+                "Runs whitelisted read-only diagnostics on one host (uptime, disk, memory, top CPU, "
+                "listening ports, users, kernel, dmesg, service status, log tail, packages). "
+                "Needs confirmation; no arbitrary commands."
+            ),
+            keywords_en=["run command", "service status", "disk", "memory", "logs"],
             examples=["看看这台机器的磁盘和内存", "查一下 192.168.8.35 的服务状态"],
             category="配置详情",
         )

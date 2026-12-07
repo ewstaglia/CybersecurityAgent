@@ -63,8 +63,14 @@ SYSTEM_PROMPT = """你是 SecAgent，一个网络安全运维助手，运行在�
     回复里绝不能写出表格中的密码，只能给 IP、用户名、行号和结果。"""
 
 
-def run(messages: List[Dict[str, Any]]) -> Iterator[Dict[str, Any]]:
-    """messages: [{"role": "user"/"assistant", "content": "..."}]"""
+LANG_HINT_EN = """
+
+17. The user interface is set to English. Answer in English. Keep module names, IP addresses,
+    commands, file paths and field names exactly as they are; do not translate them."""
+
+
+def run(messages: List[Dict[str, Any]], lang: str = "zh") -> Iterator[Dict[str, Any]]:
+    """messages: [{"role": "user"/"assistant", "content": "..."}]；lang= en 时用英文回答。"""
     registry = build_default_registry()
     cfg = config.load()
     history = [m for m in messages if m.get("role") in ("user", "assistant")][-20:]
@@ -75,14 +81,15 @@ def run(messages: List[Dict[str, Any]]) -> Iterator[Dict[str, Any]]:
         return
 
     yield {"type": "mode", "mode": "llm"}
-    yield from _llm_mode(history, registry, cfg)
+    yield from _llm_mode(history, registry, cfg, lang)
 
 
 # ---------------------------------------------------------------- LLM 模式
-def _llm_mode(messages: List[Dict[str, Any]], registry, cfg: Dict[str, Any]
-              ) -> Iterator[Dict[str, Any]]:
+def _llm_mode(messages: List[Dict[str, Any]], registry, cfg: Dict[str, Any],
+              lang: str = "zh") -> Iterator[Dict[str, Any]]:
     tools = registry.tool_schemas()
-    history: List[Dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}] + messages
+    system = SYSTEM_PROMPT + (LANG_HINT_EN if lang == "en" else "")
+    history: List[Dict[str, Any]] = [{"role": "system", "content": system}] + messages
 
     for _round in range(MAX_ROUNDS):
         text_parts: List[str] = []

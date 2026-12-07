@@ -111,6 +111,13 @@ class LanScanModule:
             destructive=False,
             tags=["asset", "discovery", "network"],
             keywords=["扫描", "探活", "发现主机", "资产发现", "网段"],
+            title_en="LAN asset scan",
+            description_en=(
+                "Scans a subnet for live hosts, probes server ports, grabs service banners and "
+                "infers device type, then upserts IP/port/type facts into SQLite. TCP connect only — "
+                "no exploitation and no changes to targets."
+            ),
+            keywords_en=["scan", "discover", "subnet", "live hosts", "inventory"],
             examples=["扫描一下局域网", "重新扫描 192.168.8.0/24", "看看有没有新上线的机器"],
             category="资产发现",
         )

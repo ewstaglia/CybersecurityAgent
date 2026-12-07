@@ -77,6 +77,10 @@ class ModuleSpec:
     keywords: List[str] = field(default_factory=list)   # 用户常用说法，帮助 agent 判别意图
     examples: List[str] = field(default_factory=list)   # 示例请求，界面可直接填入
     category: str = "其他"       # 界面分组：资产发现 / 资产查询 / 配置详情 / 凭证与登录
+    # 界面英文文案（可选）；缺省时前端回落到中文
+    title_en: str = ""
+    description_en: str = ""
+    keywords_en: List[str] = field(default_factory=list)
 
     def tool_schema(self) -> Dict[str, Any]:
         """OpenAI / 兼容 function-calling 的工具声明。"""

@@ -270,6 +270,12 @@ class ConfigBaselineModule:
             destructive=True,
             tags=["security", "baseline", "audit", "ssh"],
             keywords=["基线", "安全配置", "配置审计", "合规", "加固"],
+            title_en="Config baseline check",
+            description_en=(
+                "Runs 11 read-only security checks (root login, passwordless sudo, firewall, DB "
+                "exposure, OS EOL, password policy, SELinux, kernel age, SUID...) and grades findings."
+            ),
+            keywords_en=["baseline", "security config", "audit", "hardening", "compliance"],
             examples=["给 192.168.8.35 做一次配置基线检查", "这台机器有哪些安全配置问题"],
             category="安全评估",
         )

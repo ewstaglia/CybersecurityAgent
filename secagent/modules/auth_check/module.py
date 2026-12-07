@@ -125,6 +125,12 @@ class HostAuthCheckModule:
             destructive=True,
             tags=["auth", "login", "smb"],
             keywords=["登录校验", "验证密码", "账号可用"],
+            title_en="Credential login check",
+            description_en=(
+                "Validates a saved credential against one host over SMB. Needs confirmation; maps "
+                "common error codes and reports undetermined when the port is unreachable."
+            ),
+            keywords_en=["login check", "verify password", "account"],
             examples=["验证一下 192.168.8.128 的凭证能不能登录",
                       "用登记的凭证登进去看看"],
             category="凭证与登录",
