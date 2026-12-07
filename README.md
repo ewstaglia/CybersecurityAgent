@@ -1,5 +1,7 @@
 # secagent —— 网络安全运维 agent 的能力模块层
 
+[中文](README.md) | [English](README.en.md)
+
 对话层（LLM 理解需求 → 拆解为模块调用）之下，是这里的**模块层**：
 每个运维能力封装成一个自描述模块，agent 只靠 JSON Schema 就能选择并调用，
 不需要了解内部实现。
