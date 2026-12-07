@@ -20,3 +20,6 @@ reports/
 *.swp
 .DS_Store
 .tmp/
+
+# 原始打赏码（入库版本在 docs/images/reward.jpg）
+/打赏码.*

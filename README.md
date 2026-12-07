@@ -509,3 +509,17 @@ SSE 事件类型：
 * 只探测 40 个常见端口，非标端口的服务不会被发现；可用 `ports` 参数扩展。
 * 设备类型是启发式推断（端口 + 厂商 + 是否网关），`confidence` 字段标注置信度。
 * 未做漏洞验证，只做服务识别；TCP connect 扫描会在目标日志留痕。
+
+## 赞赏支持
+
+如果这个项目帮你省了时间，可以请我喝杯咖啡。金额随意，心意到了就行。
+
+<details>
+<summary>展开微信收款码</summary>
+
+<br>
+
+<img src="docs/images/reward.jpg" width="280" alt="微信赞赏码">
+
+</details>
+
