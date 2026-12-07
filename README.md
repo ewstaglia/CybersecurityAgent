@@ -515,11 +515,22 @@ SSE 事件类型：
 如果这个项目帮你省了时间，可以请我喝杯咖啡。金额随意，心意到了就行。
 
 <details>
-<summary>展开微信收款码</summary>
+<summary>展开赞赏码（微信 / 支付宝）</summary>
 
 <br>
 
-<img src="docs/images/reward.jpg" width="280" alt="微信赞赏码">
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/reward-wechat.jpg" width="250" alt="微信赞赏码"><br>
+      <sub>微信</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/reward-alipay.jpg" width="250" alt="支付宝赞赏码"><br>
+      <sub>支付宝</sub>
+    </td>
+  </tr>
+</table>
 
 </details>
 
