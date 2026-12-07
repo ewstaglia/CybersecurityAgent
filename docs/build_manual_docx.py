@@ -16,6 +16,9 @@ from docx.shared import Cm, Pt, RGBColor
 ROOT = r"D:\agent开发"
 SRC = os.path.join(ROOT, "docs", "使用手册.md")
 DST = os.path.join(ROOT, "docs", "SecAgent-使用手册.docx")
+TITLE = "SecAgent 使用手册"
+SUBTITLE = "自然语言驱动的内网运维控制台"
+VERSION_LINE = "版本 1.0 · 2026-12\nhttps://github.com/ewstaglia/CybersecurityAgent"
 
 BODY_FONT = "微软雅黑"
 HEAD_FONT = "微软雅黑"
@@ -150,18 +153,18 @@ def build():
     p = doc.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p.paragraph_format.space_before = Pt(120)
-    r = p.add_run("SecAgent 使用手册")
+    r = p.add_run(TITLE)
     set_font(r, HEAD_FONT, size=30, bold=True)
 
     p = doc.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    r = p.add_run("自然语言驱动的内网运维控制台")
+    r = p.add_run(SUBTITLE)
     set_font(r, HEAD_FONT, size=13, color=(0x66, 0x66, 0x66))
 
     p = doc.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p.paragraph_format.space_before = Pt(40)
-    r = p.add_run("版本 1.0 · 2026-12\nhttps://github.com/ewstaglia/CybersecurityAgent")
+    r = p.add_run(VERSION_LINE)
     set_font(r, BODY_FONT, size=10, color=(0x88, 0x88, 0x88))
 
     doc.add_page_break()
@@ -306,4 +309,23 @@ def build():
 
 
 if __name__ == "__main__":
+    import sys
+    args = sys.argv[1:]
+    if len(args) >= 2:
+        SRC = args[0]
+        DST = args[1]
+    if len(args) >= 3:
+        TITLE = args[2]
+    if len(args) >= 4:
+        SUBTITLE = args[3]
+    if len(args) >= 5:
+        VERSION_LINE = args[4].replace("\\n", "\n")
+    if not os.path.isabs(SRC):
+        SRC = os.path.join(ROOT, SRC)
+    if not os.path.exists(SRC):
+        raise SystemExit(f"找不到源文件：{SRC}")
+    if not os.path.isabs(DST):
+        DST = os.path.join(ROOT, DST)
+    print("src:", SRC)
+    print("dst:", DST)
     build()
