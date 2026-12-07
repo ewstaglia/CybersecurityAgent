@@ -19,3 +19,4 @@ reports/
 .vscode/
 *.swp
 .DS_Store
+.tmp/
